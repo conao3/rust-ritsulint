@@ -24,12 +24,15 @@ lint:
 
 .PHONY: test
 test:
-	cd lean && lake build
-	cd audit && lake build --wfail
+	cd lean && lake build --wfail
 	cargo test
 
 .PHONY: check
 check: fmt-check lint test
+
+.PHONY: audit
+audit:
+	lake -d audit build --wfail
 
 # Run the release build over the e-Gov bulk download unpacked at CORPUS. Require a
 # high-confidence warning for every law listed in tests/corpus-expected.txt, no high-confidence
