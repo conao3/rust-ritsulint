@@ -29,6 +29,8 @@ Japanese law refers to its own provisions by position (`第七条第一項`) and
 
 The warnings describe the consolidated text in the e-Gov data. Whether a warning is an error of the law itself is settled by the amending law as promulgated in the official gazette.
 
+The name combines `ritsu` (律, pairing with [lean-ritsuryo](https://github.com/conao3/lean-ritsuryo) for Japanese statute computation) and `lint` for checking statute text.
+
 ## Rules
 
 | Rule | Reports |
