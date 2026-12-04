@@ -1,0 +1,10 @@
+# ritsulint
+
+> ritsulint は日本の法令の linter です。e-Gov 法令検索の法令 XML を読み、読み替えの引用、条文への参照、番号、目次などを検査します。
+
+警告は e-Gov のデータ上の不一致を示します。確度「中」「低」の警告には誤検出が含まれます。
+
+- [警告一覧](https://ritsulint.conao3.com/)
+- [ソースコードと使い方](https://github.com/conao3/rust-ritsulint)
+- [紹介記事](https://s.conao3.com/blog/2026/2a0865)
+- [サイトマップ](https://ritsulint.conao3.com/sitemap.xml)

@@ -1,0 +1,5 @@
+/*
+  Link: <https://ritsulint.conao3.com/sitemap.xml>; rel="sitemap"; type="application/xml", <https://ritsulint.conao3.com/llms.txt>; rel="describedby"; type="text/plain"
+
+/og/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=604800
