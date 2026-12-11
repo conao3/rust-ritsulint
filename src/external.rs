@@ -323,3 +323,254 @@ pub fn check(
     }
     (counts, out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn article(num: &str, paragraphs: &[&str]) -> String {
+        let body: String = paragraphs
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                format!(
+                    "<Paragraph Num=\"{}\"><ParagraphSentence>{p}</ParagraphSentence></Paragraph>",
+                    i + 1
+                )
+            })
+            .collect();
+        format!("<Article Num=\"{num}\">{body}</Article>")
+    }
+
+    fn law_xml(title: &str, law_num: &str, body: &str) -> String {
+        format!(
+            "<Law><LawNum>{law_num}</LawNum><LawBody><LawTitle>{title}</LawTitle><MainProvision>{body}</MainProvision></LawBody></Law>"
+        )
+    }
+
+    fn run_check(
+        source: (&str, &str, &str, &str),
+        targets: &[(&str, &str, &str, &str)],
+    ) -> (Counts, Vec<Warning>) {
+        let source_xml = law_xml(source.1, source.2, source.3);
+        let source_law = Law::from_xml(&source_xml, source.0).expect("source fixture parses");
+        let mut index = Index::default();
+        index.add(&source_law, PathBuf::new());
+        let mut stored: HashMap<String, (String, String)> = HashMap::new();
+        for &(rev, title, law_num, body) in targets {
+            let xml = law_xml(title, law_num, body);
+            let law = Law::from_xml(&xml, rev).expect("target fixture parses");
+            let id = law.law_id.clone();
+            index.add(&law, PathBuf::new());
+            stored.insert(id, (rev.to_string(), xml));
+        }
+        let pending = collect(&source_law);
+        check(&pending, &index, |id| {
+            stored
+                .get(id)
+                .and_then(|(rev, xml)| Law::from_xml(xml, rev).ok())
+        })
+    }
+
+    #[test]
+    fn resolves_target_by_title_and_reports_absent_quote() {
+        let target_body = article("1", &["<Sentence>期間は、三十日とする。</Sentence>"]);
+        let source_body = article(
+            "1",
+            &[
+                "<Sentence>この場合において、対象法第一条中「二十日」とあるのは「十日」と読み替える。</Sentence>",
+            ],
+        );
+        let (counts, warnings) = run_check(
+            (
+                "200AC0000000002_20260101_000000000000000",
+                "参照法",
+                "令和二年法律第二号",
+                &source_body,
+            ),
+            &[(
+                "100AC0000000001_20260101_000000000000000",
+                "対象法",
+                "令和元年法律第一号",
+                &target_body,
+            )],
+        );
+        assert_eq!(counts.checked, 1);
+        assert_eq!(counts.matched, 0);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].rule, RULE);
+        assert_eq!(warnings[0].status, "absent");
+        assert_eq!(warnings[0].confidence, "medium");
+        assert_eq!(warnings[0].target_law_id, "100AC0000000001");
+        assert_eq!(warnings[0].target_law_title, "対象法");
+        assert_eq!(warnings[0].quoted, "二十日");
+    }
+
+    #[test]
+    fn resolves_target_by_law_number_in_parentheses() {
+        let target_body = article("2", &["<Sentence>届出をする。</Sentence>"]);
+        let source_body = article(
+            "1",
+            &[
+                "<Sentence>この場合において、別名法（昭和六十年法律第十号）第二条中「申請」とあるのは「届出」と読み替える。</Sentence>",
+            ],
+        );
+        let (counts, warnings) = run_check(
+            (
+                "200AC0000000002_20260101_000000000000000",
+                "参照法",
+                "令和二年法律第二号",
+                &source_body,
+            ),
+            &[(
+                "100AC0000000001_20260101_000000000000000",
+                "本来の名称法",
+                "昭和六十年法律第十号",
+                &target_body,
+            )],
+        );
+        assert_eq!(counts.checked, 1);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].target_law_id, "100AC0000000001");
+        assert_eq!(warnings[0].quoted, "申請");
+    }
+
+    #[test]
+    fn resolves_target_by_defined_abbreviation() {
+        let target_body = article("3", &["<Sentence>許可を受ける。</Sentence>"]);
+        let source_body = article(
+            "1",
+            &[
+                "<Sentence>基本法（平成十年法律第五号。以下「基法」という。）の規定による。</Sentence>",
+            ],
+        ) + &article(
+            "2",
+            &[
+                "<Sentence>この場合において、基法第三条中「認可」とあるのは「許可」と読み替える。</Sentence>",
+            ],
+        );
+        let (counts, warnings) = run_check(
+            (
+                "200AC0000000002_20260101_000000000000000",
+                "参照法",
+                "令和二年法律第二号",
+                &source_body,
+            ),
+            &[(
+                "100AC0000000001_20260101_000000000000000",
+                "基本法",
+                "平成十年法律第五号",
+                &target_body,
+            )],
+        );
+        assert_eq!(counts.checked, 1);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].target_law_id, "100AC0000000001");
+        assert_eq!(warnings[0].quoted, "認可");
+    }
+
+    #[test]
+    fn carries_over_target_law_and_article_for_same_law_and_same_article() {
+        let target_body = article(
+            "1",
+            &[
+                "<Sentence>期間は、三十日とする。</Sentence>",
+                "<Sentence>届書を提出する。</Sentence>",
+            ],
+        ) + &article("2", &["<Sentence>許可を受ける。</Sentence>"]);
+        let source_body = article(
+            "1",
+            &[
+                "<Sentence>この場合において、対象法第一条第一項中「三十日」とあるのは「十日」と、同条第二項中「申請書」とあるのは「届書」と、同法第二条中「認可」とあるのは「許可」と読み替える。</Sentence>",
+            ],
+        );
+        let (counts, warnings) = run_check(
+            (
+                "200AC0000000002_20260101_000000000000000",
+                "参照法",
+                "令和二年法律第二号",
+                &source_body,
+            ),
+            &[(
+                "100AC0000000001_20260101_000000000000000",
+                "対象法",
+                "令和元年法律第一号",
+                &target_body,
+            )],
+        );
+        assert_eq!(counts.checked, 3);
+        assert_eq!(counts.matched, 1);
+        assert_eq!(warnings.len(), 2);
+        assert_eq!(warnings[0].quoted, "申請書");
+        assert_eq!(
+            warnings[0].targets,
+            vec![Provision {
+                article: "1".to_string(),
+                paragraph: 2,
+            }]
+        );
+        assert_eq!(warnings[1].quoted, "認可");
+        assert_eq!(
+            warnings[1].targets,
+            vec![Provision {
+                article: "2".to_string(),
+                paragraph: 0,
+            }]
+        );
+    }
+
+    #[test]
+    fn skips_not_current_law_names() {
+        let target_body = article("1", &["<Sentence>期間は、三十日とする。</Sentence>"]);
+        let source_body = article(
+            "1",
+            &[
+                "<Sentence>この場合において、旧対象法第一条中「二十日」とあるのは「十日」と読み替える。</Sentence>",
+            ],
+        );
+        let (counts, warnings) = run_check(
+            (
+                "200AC0000000002_20260101_000000000000000",
+                "参照法",
+                "令和二年法律第二号",
+                &source_body,
+            ),
+            &[(
+                "100AC0000000001_20260101_000000000000000",
+                "対象法",
+                "令和元年法律第一号",
+                &target_body,
+            )],
+        );
+        assert_eq!(counts.checked, 0);
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn marks_transitional_law_title_as_low_confidence() {
+        let target_body = article("1", &["<Sentence>期間は、三十日とする。</Sentence>"]);
+        let source_body = article(
+            "1",
+            &[
+                "<Sentence>この場合において、対象法第一条中「二十日」とあるのは「十日」と読み替える。</Sentence>",
+            ],
+        );
+        let (counts, warnings) = run_check(
+            (
+                "200AC0000000002_20260101_000000000000000",
+                "対象法施行法",
+                "令和二年法律第二号",
+                &source_body,
+            ),
+            &[(
+                "100AC0000000001_20260101_000000000000000",
+                "対象法",
+                "令和元年法律第一号",
+                &target_body,
+            )],
+        );
+        assert_eq!(counts.checked, 1);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].confidence, "low");
+    }
+}

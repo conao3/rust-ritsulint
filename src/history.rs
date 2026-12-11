@@ -141,3 +141,143 @@ pub fn origins(files: &BTreeMap<String, Vec<PathBuf>>) -> Vec<Origin> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::*;
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            static COUNTER: AtomicU64 = AtomicU64::new(0);
+            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "ritsulint-history-{name}-{}-{n}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&dir).expect("temp dir is created");
+            Self(dir)
+        }
+
+        fn write_revision(&self, rev: &str, body: &str) -> PathBuf {
+            let xml = format!(
+                "<Law><LawBody><LawTitle>テスト法</LawTitle><MainProvision>{body}</MainProvision></LawBody></Law>"
+            );
+            let path = self.0.join(format!("{rev}.xml"));
+            fs::write(&path, xml).expect("fixture revision is written");
+            path
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn article(num: &str, paragraphs: &[&str]) -> String {
+        let body: String = paragraphs
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                format!(
+                    "<Paragraph Num=\"{}\"><ParagraphSentence>{p}</ParagraphSentence></Paragraph>",
+                    i + 1
+                )
+            })
+            .collect();
+        format!("<Article Num=\"{num}\">{body}</Article>")
+    }
+
+    #[test]
+    fn classifies_target_changed_origin() {
+        let dir = TempDir::new("target-changed");
+        let rev1 = "999AC0000000001_20250101_000000000000000";
+        let rev2 = "999AC0000000001_20260101_508AC0000000001";
+        let clause = article(
+            "2",
+            &[
+                "<Sentence>この場合において、第一条中「二十日」とあるのは「十日」と読み替える。</Sentence>",
+            ],
+        );
+        let p1 = dir.write_revision(
+            rev1,
+            &(article("1", &["<Sentence>期間は、二十日とする。</Sentence>"]) + &clause),
+        );
+        let p2 = dir.write_revision(
+            rev2,
+            &(article("1", &["<Sentence>期間は、三十日とする。</Sentence>"]) + &clause),
+        );
+        let files = BTreeMap::from([("999AC0000000001".to_string(), vec![p1, p2])]);
+        let found = origins(&files);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].rule, read_as::RULE);
+        assert_eq!(found[0].first_revision_id, rev2);
+        assert_eq!(found[0].kind, "target-changed");
+        assert_eq!(found[0].revisions, 2);
+    }
+
+    #[test]
+    fn classifies_clause_new_origin() {
+        let dir = TempDir::new("clause-new");
+        let rev1 = "999AC0000000002_20250101_000000000000000";
+        let rev2 = "999AC0000000002_20260101_508AC0000000001";
+        let target = article("1", &["<Sentence>期間は、三十日とする。</Sentence>"]);
+        let clause = article(
+            "2",
+            &[
+                "<Sentence>この場合において、第一条中「二十日」とあるのは「十日」と読み替える。</Sentence>",
+            ],
+        );
+        let p1 = dir.write_revision(rev1, &target);
+        let p2 = dir.write_revision(rev2, &(target + &clause));
+        let files = BTreeMap::from([("999AC0000000002".to_string(), vec![p1, p2])]);
+        let found = origins(&files);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].first_revision_id, rev2);
+        assert_eq!(found[0].kind, "clause-new");
+        assert_eq!(found[0].revisions, 2);
+    }
+
+    #[test]
+    fn classifies_enacted_and_oldest_origins() {
+        let dir = TempDir::new("enacted-oldest");
+        let body = article("1", &["<Sentence>期間は、三十日とする。</Sentence>"])
+            + &article(
+                "2",
+                &[
+                    "<Sentence>この場合において、第一条中「二十日」とあるのは「十日」と読み替える。</Sentence>",
+                ],
+            );
+        let enacted_rev1 = "999AC0000000003_20250101_000000000000000";
+        let enacted_rev2 = "999AC0000000003_20260101_508AC0000000001";
+        let oldest_rev1 = "999AC0000000004_20250101_507AC0000000001";
+        let oldest_rev2 = "999AC0000000004_20260101_508AC0000000001";
+        let files = BTreeMap::from([
+            (
+                "999AC0000000003".to_string(),
+                vec![
+                    dir.write_revision(enacted_rev1, &body),
+                    dir.write_revision(enacted_rev2, &body),
+                ],
+            ),
+            (
+                "999AC0000000004".to_string(),
+                vec![
+                    dir.write_revision(oldest_rev1, &body),
+                    dir.write_revision(oldest_rev2, &body),
+                ],
+            ),
+        ]);
+        let found = origins(&files);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].first_revision_id, enacted_rev1);
+        assert_eq!(found[0].kind, "enacted");
+        assert_eq!(found[1].first_revision_id, oldest_rev1);
+        assert_eq!(found[1].kind, "oldest");
+    }
+}
