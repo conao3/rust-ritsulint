@@ -395,3 +395,119 @@ fn main() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::*;
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            static COUNTER: AtomicU64 = AtomicU64::new(0);
+            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir()
+                .join(format!("ritsulint-main-{name}-{}-{n}", std::process::id()));
+            fs::create_dir_all(&dir).expect("temp dir is created");
+            Self(dir)
+        }
+
+        fn add_revision_dir(&self, rev: &str) -> PathBuf {
+            let sub = self.0.join(rev);
+            fs::create_dir_all(&sub).expect("revision dir is created");
+            sub.join(format!("{rev}.xml"))
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn revision_files_picks_latest_on_or_before_as_of() {
+        let dir = TempDir::new("revision-files");
+        dir.add_revision_dir("100AC0000000001_20240101_000000000000000");
+        let expected_a = dir.add_revision_dir("100AC0000000001_20250401_507AC0000000001");
+        dir.add_revision_dir("100AC0000000001_20270401_509AC0000000001");
+        let expected_b = dir.add_revision_dir("200AC0000000002_20261117_000000000000000");
+        fs::create_dir_all(dir.0.join("not-a-revision")).expect("ignored dir is created");
+
+        let found = revision_files(&dir.0, "20261117").expect("revision_files succeeds");
+        assert_eq!(found, vec![expected_a, expected_b]);
+    }
+
+    #[test]
+    fn all_revisions_returns_sorted_revisions_up_to_as_of() {
+        let dir = TempDir::new("all-revisions");
+        let a1 = dir.add_revision_dir("100AC0000000001_20240101_000000000000000");
+        let a2 = dir.add_revision_dir("100AC0000000001_20250401_507AC0000000001");
+        dir.add_revision_dir("100AC0000000001_20270401_509AC0000000001");
+        let b1 = dir.add_revision_dir("200AC0000000002_20261117_000000000000000");
+
+        let found = all_revisions(&dir.0, "20261117").expect("all_revisions succeeds");
+        assert_eq!(
+            found,
+            BTreeMap::from([
+                ("100AC0000000001".to_string(), vec![a1, a2]),
+                ("200AC0000000002".to_string(), vec![b1]),
+            ])
+        );
+    }
+
+    #[test]
+    fn valid_date_rejects_malformed_dates() {
+        assert!(valid_date("20261117").is_ok());
+        assert_eq!(valid_date("2026111").unwrap_err().0, EXIT_USAGE);
+        assert_eq!(valid_date("2026-11-17").unwrap_err().0, EXIT_USAGE);
+        assert_eq!(valid_date("").unwrap_err().0, EXIT_USAGE);
+    }
+
+    #[test]
+    fn run_returns_exit_input_for_empty_directory() {
+        let dir = TempDir::new("empty-corpus");
+        let cli = Cli::try_parse_from([
+            "ritsulint",
+            "corpus",
+            "check-corpus",
+            "--xml-dir",
+            dir.0.to_str().expect("temp path is UTF-8"),
+            "--as-of",
+            "20261117",
+        ])
+        .expect("cli args parse");
+        assert_eq!(run(cli).unwrap_err().0, EXIT_INPUT);
+    }
+
+    #[test]
+    fn run_returns_exit_found_when_fail_on_warnings_is_set() {
+        let dir = TempDir::new("fail-on-warnings");
+        let path = dir.0.join("999AC0000000001_20260101_000000000000000.xml");
+        let xml = concat!(
+            "<Law><LawBody><LawTitle>テスト法</LawTitle><MainProvision>",
+            "<Article Num=\"1\"><Paragraph Num=\"1\"><ParagraphSentence><Sentence>期間は、三十日とする。</Sentence></ParagraphSentence></Paragraph></Article>",
+            "<Article Num=\"2\"><Paragraph Num=\"1\"><ParagraphSentence><Sentence>この場合において、第一条中「二十日」とあるのは「十日」と読み替える。</Sentence></ParagraphSentence></Paragraph></Article>",
+            "</MainProvision></LawBody></Law>"
+        );
+        fs::write(&path, xml).expect("fixture law is written");
+
+        let path_str = path.to_str().expect("temp path is UTF-8");
+        let ok_cli = Cli::try_parse_from(["ritsulint", "law", "check-law", "--xml-file", path_str])
+            .expect("cli args parse");
+        assert_eq!(run(ok_cli), Ok(0));
+
+        let fail_cli = Cli::try_parse_from([
+            "ritsulint",
+            "law",
+            "check-law",
+            "--xml-file",
+            path_str,
+            "--fail-on-warnings",
+        ])
+        .expect("cli args parse");
+        assert_eq!(run(fail_cli), Ok(EXIT_FOUND));
+    }
+}
