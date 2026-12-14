@@ -24,5 +24,6 @@
     "vite": "npm:@voidzero-dev/vite-plus-core@1.6.0",
     "vite-plus": "1.6.0",
     "wrangler": "4.171.0"
-  }
+  },
+  "packageManager": "pnpm@12.9.0"
 }

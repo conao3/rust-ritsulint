@@ -34,6 +34,7 @@ import {
   status,
 } from "./data";
 import { type Piece, compare } from "./diff";
+import { Footer } from "./Footer";
 
 const confidences: Confidence[] = ["high", "medium", "low"];
 const kinds: ("すべて" | LawKind)[] = ["すべて", "法律", "政令・勅令", "府省令・規則"];
@@ -481,193 +482,199 @@ export function App() {
   const laws = useMemo(() => new Set(rows.map((w) => w.LawId)).size, [rows]);
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight">ritsulint</h1>
-        <p className="mt-1 text-stone-600 dark:text-stone-300">日本の法令の linter</p>
-        <div className="mt-6 space-y-3 text-sm leading-7 text-stone-700 dark:text-stone-300">
-          <p>
-            法令は、ほかの規定を位置 (第○条第○項)
-            と文言の引用で指し、語を「以下「X」という。」と定義して使います。条文は改正のたびに一部だけが書き換えられるので、指す先のない参照、引用先にない引用、番号の重複のような食い違いが残ることがあります。ritsulint
-            は{" "}
+    <div className="flex min-h-screen flex-col">
+      <div className="mx-auto w-full max-w-4xl flex-1 px-4 py-10">
+        <header>
+          <div className="flex items-baseline gap-3">
+            <h1 className="text-3xl font-bold tracking-tight">ritsulint</h1>
             <Link
-              href="https://laws.e-gov.go.jp/"
+              href="https://s.conao3.com/ja/portfolio/"
               target="_blank"
-              rel="noreferrer"
-              className={`text-blue-800 underline underline-offset-2 dark:text-blue-300 ${focusRing}`}
+              rel="noopener"
+              className={`hidden text-sm text-stone-500 data-[hovered]:text-stone-800 data-[hovered]:underline sm:inline dark:text-stone-400 dark:data-[hovered]:text-stone-200 ${focusRing}`}
             >
-              e-Gov 法令検索
-            </Link>{" "}
-            の法令 XML を機械で読み、{rules.length} 種類の検査
-            (読替えの引用、位置で指す参照、番号、目次、括弧、表記、定義した語)
-            で見つけた箇所を警告として出します。
-          </p>
-          <p>
-            対象は、e-Gov 法令検索が収録する憲法・法律・政令・勅令・府省令・規則のうち、{report.AsOf}{" "}
-            までに施行された {report.Laws.toLocaleString()}{" "}
-            件です。各法令のその日までに施行された最新の版の本則を読みます。告示・条例・条約・廃止された法令は
-            e-Gov の収録の外にあります。附則と別表は検査していません。警告は{" "}
-            {report.Warnings.length.toLocaleString()} 件で、このうち確度「高」は{" "}
-            {counts.high.toLocaleString()} 件です。読替えの引用は、句 {report.Counts.Clauses.toLocaleString()}{" "}
-            件のうち同じ法令の条・項に解決できた {report.Counts.Checked.toLocaleString()}{" "}
-            件と、別の法令を特定できた {report.ExternalChecked.toLocaleString()}{" "}
-            件を照合しています。残りの句は引用先を機械で決められず、照合していません。
-          </p>
-          <p className="rounded-md border border-stone-300 bg-stone-100 px-3 py-2 dark:border-stone-600 dark:bg-stone-800">
-            警告は e-Gov
-            のデータの上の不一致です。官報に載った法令そのものの誤りかどうかは、改正法令の原文との照合が要ります。確度「中」「低」は誤検出を含みます。
-          </p>
-          <p>
-            ritsulint は Rust で書いたコマンドラインのツールで、条文の読み方
-            (漢数字、読替え規定の分解、参照の解決) を Lean 4 で書いて Rust
-            に変換しています。読替えの意味は「同じ条・項にかかる句を、左から 1 回で同時に読む」と Lean
-            で定義し、句を書かれた順に 1
-            つずつ置き換えた文と一致する条件を、すべての句と条文について証明しています。2 つ以上の句がかかる{" "}
-            {(report.Readings.Several - report.Readings.FinerScope).toLocaleString()}{" "}
-            組のうち、この条件を満たすのは {report.Readings.Independent.toLocaleString()} 組です。1
-            つずつ置き換えると文が変わる組は {report.Readings.OrderChanges.toLocaleString()}{" "}
-            あり、互いを入れ替える読替えのように、同時に読むことを前提にした書き方がここに入ります。ソースコード、検査の定義、手元の法令
-            XML への実行方法は{" "}
-            <Link
-              href="https://github.com/conao3/rust-ritsulint"
-              target="_blank"
-              rel="noreferrer"
-              className={`text-blue-800 underline underline-offset-2 dark:text-blue-300 ${focusRing}`}
-            >
-              github.com/conao3/rust-ritsulint
-            </Link>{" "}
-            にあります。検査の例と仕組みは{" "}
-            <Link
-              href="https://s.conao3.com/blog/2026/2a0865"
-              target="_blank"
-              rel="noreferrer"
-              className={`text-blue-800 underline underline-offset-2 dark:text-blue-300 ${focusRing}`}
-            >
-              ブログの記事
-            </Link>{" "}
-            に書きました。
-          </p>
-        </div>
-      </header>
-
-      <section aria-label="絞り込み" className="mt-8 flex flex-wrap items-end gap-x-6 gap-y-4">
-        <div>
-          <span id="confidence-label" className="block text-xs text-stone-600 dark:text-stone-400">
-            確度
-          </span>
-          <ToggleButtonGroup
-            aria-labelledby="confidence-label"
-            selectionMode="multiple"
-            selectedKeys={shown}
-            onSelectionChange={setShown}
-            className="mt-1 flex"
-          >
-            {confidences.map((c) => (
-              <ToggleButton
-                key={c}
-                id={c}
-                className={`-ml-px h-8 border border-stone-300 bg-white px-3 text-sm first:ml-0 first:rounded-l-md last:rounded-r-md data-[hovered]:bg-stone-100 data-[selected]:border-stone-800 data-[selected]:bg-stone-800 data-[selected]:text-white dark:border-stone-600 dark:bg-stone-800 dark:data-[hovered]:bg-stone-700 dark:data-[selected]:border-stone-200 dark:data-[selected]:bg-stone-200 dark:data-[selected]:text-stone-900 ${focusRing} data-[focus-visible]:z-10`}
+              by conao3
+            </Link>
+          </div>
+          <p className="mt-1 text-stone-600 dark:text-stone-300">日本の法令の linter</p>
+          <div className="mt-6 space-y-3 text-sm leading-7 text-stone-700 dark:text-stone-300">
+            <p>
+              法令は、ほかの規定を位置 (第○条第○項)
+              と文言の引用で指し、語を「以下「X」という。」と定義して使います。条文は改正のたびに一部だけが書き換えられるので、指す先のない参照、引用先にない引用、番号の重複のような食い違いが残ることがあります。ritsulint
+              は{" "}
+              <Link
+                href="https://laws.e-gov.go.jp/"
+                target="_blank"
+                rel="noreferrer"
+                className={`text-blue-800 underline underline-offset-2 dark:text-blue-300 ${focusRing}`}
               >
-                {confidenceLabel[c]} <span className="tabular-nums opacity-70">{counts[c]}</span>
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-        </div>
-        <Select name="rule" selectedKey={rule} onSelectionChange={(k) => setRule(k ?? "すべて")}>
-          <Label className="block text-xs text-stone-600 dark:text-stone-400">検査</Label>
-          <Button
-            className={`mt-1 flex h-8 w-56 items-center justify-between rounded-md border border-stone-300 bg-white px-3 text-sm data-[hovered]:bg-stone-100 dark:border-stone-600 dark:bg-stone-800 dark:data-[hovered]:bg-stone-700 ${focusRing}`}
-          >
-            <SelectValue />
-            <span aria-hidden="true" className="text-xs">
-              ▾
-            </span>
-          </Button>
-          <Popover className="w-(--trigger-width) rounded-md border border-stone-300 bg-white p-1 shadow-lg dark:border-stone-600 dark:bg-stone-800">
-            <ListBox className="outline-none">
-              {(["すべて", ...rules] as const).map((r) => (
-                <ListBoxItem
-                  key={r}
-                  id={r}
-                  textValue={r === "すべて" ? r : ruleLabel[r]}
-                  className="flex cursor-default justify-between rounded px-2 py-1.5 text-sm text-stone-900 outline-none data-[focused]:bg-stone-100 data-[selected]:font-semibold dark:text-stone-100 dark:data-[focused]:bg-stone-700"
-                >
-                  {r === "すべて" ? r : ruleLabel[r]}
-                  {r !== "すべて" && <span className="tabular-nums opacity-70">{byRule.get(r) ?? 0}</span>}
-                </ListBoxItem>
-              ))}
-            </ListBox>
-          </Popover>
-        </Select>
-        <Select name="kind" selectedKey={kind} onSelectionChange={(k) => setKind(k ?? "すべて")}>
-          <Label className="block text-xs text-stone-600 dark:text-stone-400">法令の種類</Label>
-          <Button
-            className={`mt-1 flex h-8 w-40 items-center justify-between rounded-md border border-stone-300 bg-white px-3 text-sm data-[hovered]:bg-stone-100 dark:border-stone-600 dark:bg-stone-800 dark:data-[hovered]:bg-stone-700 ${focusRing}`}
-          >
-            <SelectValue />
-            <span aria-hidden="true" className="text-xs">
-              ▾
-            </span>
-          </Button>
-          <Popover className="w-(--trigger-width) rounded-md border border-stone-300 bg-white p-1 shadow-lg dark:border-stone-600 dark:bg-stone-800">
-            <ListBox className="outline-none">
-              {kinds.map((k) => (
-                <ListBoxItem
-                  key={k}
-                  id={k}
-                  className="cursor-default rounded px-2 py-1.5 text-sm text-stone-900 outline-none data-[focused]:bg-stone-100 data-[selected]:font-semibold dark:text-stone-100 dark:data-[focused]:bg-stone-700"
-                >
-                  {k}
-                </ListBoxItem>
-              ))}
-            </ListBox>
-          </Popover>
-        </Select>
-        <SearchField value={query} onChange={setQuery} className="min-w-48 flex-1">
-          <Label className="block text-xs text-stone-600 dark:text-stone-400">法令名・引用の文言</Label>
-          <Input
-            name="q"
-            placeholder="例: 施行規則"
-            className={`mt-1 h-8 w-full rounded-md border border-stone-300 bg-white px-3 text-sm placeholder:text-stone-400 dark:border-stone-600 dark:bg-stone-800 [&::-webkit-search-cancel-button]:hidden ${focusRing}`}
-          />
-        </SearchField>
-      </section>
+                e-Gov 法令検索
+              </Link>{" "}
+              の法令 XML を機械で読み、{rules.length} 種類の検査
+              (読替えの引用、位置で指す参照、番号、目次、括弧、表記、定義した語)
+              で見つけた箇所を警告として出します。
+            </p>
+            <p>
+              対象は、e-Gov 法令検索が収録する憲法・法律・政令・勅令・府省令・規則のうち、{report.AsOf}{" "}
+              までに施行された {report.Laws.toLocaleString()}{" "}
+              件です。各法令のその日までに施行された最新の版の本則を読みます。告示・条例・条約・廃止された法令は
+              e-Gov の収録の外にあります。附則と別表は検査していません。警告は{" "}
+              {report.Warnings.length.toLocaleString()} 件で、このうち確度「高」は{" "}
+              {counts.high.toLocaleString()} 件です。読替えの引用は、句{" "}
+              {report.Counts.Clauses.toLocaleString()} 件のうち同じ法令の条・項に解決できた{" "}
+              {report.Counts.Checked.toLocaleString()} 件と、別の法令を特定できた{" "}
+              {report.ExternalChecked.toLocaleString()}{" "}
+              件を照合しています。残りの句は引用先を機械で決められず、照合していません。
+            </p>
+            <p className="rounded-md border border-stone-300 bg-stone-100 px-3 py-2 dark:border-stone-600 dark:bg-stone-800">
+              警告は e-Gov
+              のデータの上の不一致です。官報に載った法令そのものの誤りかどうかは、改正法令の原文との照合が要ります。確度「中」「低」は誤検出を含みます。
+            </p>
+            <p>
+              ritsulint は Rust で書いたコマンドラインのツールで、条文の読み方
+              (漢数字、読替え規定の分解、参照の解決) を Lean 4 で書いて Rust
+              に変換しています。読替えの意味は「同じ条・項にかかる句を、左から 1 回で同時に読む」と Lean
+              で定義し、句を書かれた順に 1
+              つずつ置き換えた文と一致する条件を、すべての句と条文について証明しています。2 つ以上の句がかかる{" "}
+              {(report.Readings.Several - report.Readings.FinerScope).toLocaleString()}{" "}
+              組のうち、この条件を満たすのは {report.Readings.Independent.toLocaleString()} 組です。1
+              つずつ置き換えると文が変わる組は {report.Readings.OrderChanges.toLocaleString()}{" "}
+              あり、互いを入れ替える読替えのように、同時に読むことを前提にした書き方がここに入ります。ソースコード、検査の定義、手元の法令
+              XML への実行方法は{" "}
+              <Link
+                href="https://github.com/conao3/rust-ritsulint"
+                target="_blank"
+                rel="noreferrer"
+                className={`text-blue-800 underline underline-offset-2 dark:text-blue-300 ${focusRing}`}
+              >
+                github.com/conao3/rust-ritsulint
+              </Link>{" "}
+              にあります。検査の例と仕組みは{" "}
+              <Link
+                href="https://s.conao3.com/blog/2026/2a0865"
+                target="_blank"
+                rel="noreferrer"
+                className={`text-blue-800 underline underline-offset-2 dark:text-blue-300 ${focusRing}`}
+              >
+                ブログの記事
+              </Link>{" "}
+              に書きました。
+            </p>
+          </div>
+        </header>
 
-      <ul className="mt-3 space-y-0.5 text-xs text-stone-600 dark:text-stone-400">
-        {confidences.map((c) => (
-          <li key={c}>
-            確度 {confidenceLabel[c]}: {confidenceNote[c]}
-          </li>
-        ))}
-      </ul>
+        <section aria-label="絞り込み" className="mt-8 flex flex-wrap items-end gap-x-6 gap-y-4">
+          <div>
+            <span id="confidence-label" className="block text-xs text-stone-600 dark:text-stone-400">
+              確度
+            </span>
+            <ToggleButtonGroup
+              aria-labelledby="confidence-label"
+              selectionMode="multiple"
+              selectedKeys={shown}
+              onSelectionChange={setShown}
+              className="mt-1 flex"
+            >
+              {confidences.map((c) => (
+                <ToggleButton
+                  key={c}
+                  id={c}
+                  className={`-ml-px h-8 border border-stone-300 bg-white px-3 text-sm first:ml-0 first:rounded-l-md last:rounded-r-md data-[hovered]:bg-stone-100 data-[selected]:border-stone-800 data-[selected]:bg-stone-800 data-[selected]:text-white dark:border-stone-600 dark:bg-stone-800 dark:data-[hovered]:bg-stone-700 dark:data-[selected]:border-stone-200 dark:data-[selected]:bg-stone-200 dark:data-[selected]:text-stone-900 ${focusRing} data-[focus-visible]:z-10`}
+                >
+                  {confidenceLabel[c]} <span className="tabular-nums opacity-70">{counts[c]}</span>
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          </div>
+          <Select name="rule" selectedKey={rule} onSelectionChange={(k) => setRule(k ?? "すべて")}>
+            <Label className="block text-xs text-stone-600 dark:text-stone-400">検査</Label>
+            <Button
+              className={`mt-1 flex h-8 w-56 items-center justify-between rounded-md border border-stone-300 bg-white px-3 text-sm data-[hovered]:bg-stone-100 dark:border-stone-600 dark:bg-stone-800 dark:data-[hovered]:bg-stone-700 ${focusRing}`}
+            >
+              <SelectValue />
+              <span aria-hidden="true" className="text-xs">
+                ▾
+              </span>
+            </Button>
+            <Popover className="w-(--trigger-width) rounded-md border border-stone-300 bg-white p-1 shadow-lg dark:border-stone-600 dark:bg-stone-800">
+              <ListBox className="outline-none">
+                {(["すべて", ...rules] as const).map((r) => (
+                  <ListBoxItem
+                    key={r}
+                    id={r}
+                    textValue={r === "すべて" ? r : ruleLabel[r]}
+                    className="flex cursor-default justify-between rounded px-2 py-1.5 text-sm text-stone-900 outline-none data-[focused]:bg-stone-100 data-[selected]:font-semibold dark:text-stone-100 dark:data-[focused]:bg-stone-700"
+                  >
+                    {r === "すべて" ? r : ruleLabel[r]}
+                    {r !== "すべて" && <span className="tabular-nums opacity-70">{byRule.get(r) ?? 0}</span>}
+                  </ListBoxItem>
+                ))}
+              </ListBox>
+            </Popover>
+          </Select>
+          <Select name="kind" selectedKey={kind} onSelectionChange={(k) => setKind(k ?? "すべて")}>
+            <Label className="block text-xs text-stone-600 dark:text-stone-400">法令の種類</Label>
+            <Button
+              className={`mt-1 flex h-8 w-40 items-center justify-between rounded-md border border-stone-300 bg-white px-3 text-sm data-[hovered]:bg-stone-100 dark:border-stone-600 dark:bg-stone-800 dark:data-[hovered]:bg-stone-700 ${focusRing}`}
+            >
+              <SelectValue />
+              <span aria-hidden="true" className="text-xs">
+                ▾
+              </span>
+            </Button>
+            <Popover className="w-(--trigger-width) rounded-md border border-stone-300 bg-white p-1 shadow-lg dark:border-stone-600 dark:bg-stone-800">
+              <ListBox className="outline-none">
+                {kinds.map((k) => (
+                  <ListBoxItem
+                    key={k}
+                    id={k}
+                    className="cursor-default rounded px-2 py-1.5 text-sm text-stone-900 outline-none data-[focused]:bg-stone-100 data-[selected]:font-semibold dark:text-stone-100 dark:data-[focused]:bg-stone-700"
+                  >
+                    {k}
+                  </ListBoxItem>
+                ))}
+              </ListBox>
+            </Popover>
+          </Select>
+          <SearchField value={query} onChange={setQuery} className="min-w-48 flex-1">
+            <Label className="block text-xs text-stone-600 dark:text-stone-400">法令名・引用の文言</Label>
+            <Input
+              name="q"
+              placeholder="例: 施行規則"
+              className={`mt-1 h-8 w-full rounded-md border border-stone-300 bg-white px-3 text-sm placeholder:text-stone-400 dark:border-stone-600 dark:bg-stone-800 [&::-webkit-search-cancel-button]:hidden ${focusRing}`}
+            />
+          </SearchField>
+        </section>
 
-      {rule !== "すべて" && (
-        <p className="mt-4 rounded-md bg-stone-100 px-3 py-2 text-sm leading-6 text-stone-700 dark:bg-stone-800 dark:text-stone-300">
-          {ruleLabel[rule as Rule]}: {ruleNote[rule as Rule]}
+        <ul className="mt-3 space-y-0.5 text-xs text-stone-600 dark:text-stone-400">
+          {confidences.map((c) => (
+            <li key={c}>
+              確度 {confidenceLabel[c]}: {confidenceNote[c]}
+            </li>
+          ))}
+        </ul>
+
+        {rule !== "すべて" && (
+          <p className="mt-4 rounded-md bg-stone-100 px-3 py-2 text-sm leading-6 text-stone-700 dark:bg-stone-800 dark:text-stone-300">
+            {ruleLabel[rule as Rule]}: {ruleNote[rule as Rule]}
+          </p>
+        )}
+
+        <p className="mt-6 text-sm text-stone-700 dark:text-stone-300" aria-live="polite">
+          {rows.length.toLocaleString()} 件、{laws.toLocaleString()} 法令
         </p>
-      )}
+        <ol className="mt-3 space-y-3">
+          {rows.map((w) => (
+            <Card key={w.Id} warning={w} />
+          ))}
+        </ol>
 
-      <p className="mt-6 text-sm text-stone-700 dark:text-stone-300" aria-live="polite">
-        {rows.length.toLocaleString()} 件・{laws.toLocaleString()} 法令
-      </p>
-      <ol className="mt-3 space-y-3">
-        {rows.map((w) => (
-          <Card key={w.Id} warning={w} />
-        ))}
-      </ol>
-
-      <footer className="mt-12 border-t border-stone-200 pt-6 text-xs leading-6 text-stone-500 dark:border-stone-700 dark:text-stone-400">
-        <p>
+        <p className="mt-8 text-xs leading-6 text-stone-500 dark:text-stone-400">
           法令のデータは e-Gov 法令検索の一括ダウンロードによります (基準日 {report.AsOf}
           )。条文の文言は各法令のリンク先で確かめられます。
         </p>
-        <p>
-          作成:{" "}
-          <Link href="https://s.conao3.com/" className={`underline underline-offset-2 ${focusRing}`}>
-            conao3
-          </Link>
-        </p>
-      </footer>
+      </div>
+      <Footer />
     </div>
   );
 }
