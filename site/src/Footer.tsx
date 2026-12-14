@@ -118,7 +118,7 @@ const sources: ExternalLink[] = [
 ];
 
 const pill =
-  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors";
+  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-medium transition-colors";
 const pillPrimary =
   "border-blue-200 bg-blue-50 text-blue-900 data-[hovered]:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-200 dark:data-[hovered]:bg-blue-900/60";
 const pillDefault =
@@ -140,8 +140,8 @@ export function Footer() {
                 className="size-10 shrink-0 rounded-full border border-stone-200 dark:border-stone-700"
               />
               <div>
-                <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">conao3</p>
-                <p className="mt-0.5 text-xs leading-5 text-stone-600 dark:text-stone-400">
+                <p className="text-base font-semibold text-stone-900 dark:text-stone-100">conao3</p>
+                <p className="mt-0.5 text-sm leading-6 text-stone-600 dark:text-stone-400">
                   バックエンドと Web 開発を中心に、OSS や開発ツールを制作しています。
                 </p>
               </div>
@@ -167,18 +167,18 @@ export function Footer() {
                 href="https://s.conao3.com/blog/2026/2a0865"
                 target="_blank"
                 rel="noopener"
-                className={`inline text-sm leading-6 font-semibold text-stone-900 underline decoration-stone-400 underline-offset-4 data-[hovered]:decoration-stone-900 dark:text-stone-100 dark:decoration-stone-500 dark:data-[hovered]:decoration-stone-100 ${focusRing}`}
+                className={`inline text-base leading-7 font-semibold text-stone-900 underline decoration-stone-400 underline-offset-4 data-[hovered]:decoration-stone-900 dark:text-stone-100 dark:decoration-stone-500 dark:data-[hovered]:decoration-stone-100 ${focusRing}`}
               >
                 e-Govの法令8,986件を90秒で検査して、条文を読んで確かめた食い違いを44法令で出すritsulintを作った
                 <span className="ml-1 inline-block align-[-3px]">
                   <ArrowUpRightIcon />
                 </span>
               </Link>
-              <p className="mt-1.5 text-xs leading-5 text-stone-600 dark:text-stone-400">
+              <p className="mt-1.5 text-sm leading-6 text-stone-600 dark:text-stone-400">
                 Lean 4 による条文パーサと読み替え意味論の検証、全 8,986 法令の検査結果を解説しています。
               </p>
             </section>
-            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-600 dark:text-stone-400">
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-stone-600 dark:text-stone-400">
               {sources.map((link) => (
                 <li key={link.href}>
                   <Link

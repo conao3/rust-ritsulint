@@ -66,9 +66,9 @@ function Pieces({ pieces }: { pieces: Piece[] }) {
   );
 }
 
-const lead = "mt-2 text-sm text-stone-700 dark:text-stone-300";
-const term = "text-xs leading-6 text-stone-500 dark:text-stone-400";
-const quote = "font-serif leading-6 break-all";
+const lead = "mt-2 text-base leading-7 text-stone-700 dark:text-stone-300";
+const term = "text-sm leading-7 text-stone-500 dark:text-stone-400";
+const quote = "font-serif leading-7 break-all";
 
 /** `text` with `part` marked. `only` marks one character of `part`: its first or its last. */
 function Emphasized({ text, part, only }: { text: string; part: string; only?: "first" | "last" }) {
@@ -116,7 +116,7 @@ function ReadAs({ warning }: { warning: Warning }) {
         <span className="font-medium">{target}</span> の文言として次を引用している。
         <span className="ml-1 text-stone-500 dark:text-stone-400">({status(warning)})</span>
       </p>
-      <dl className="mt-3 grid gap-x-3 gap-y-2 text-sm sm:grid-cols-[7rem_1fr]">
+      <dl className="mt-3 grid gap-x-3 gap-y-2 text-base sm:grid-cols-[7rem_1fr]">
         <dt className={term}>読替えの引用</dt>
         <dd className={quote}>
           「<Pieces pieces={diff.quoted} />」
@@ -142,7 +142,7 @@ function Reference({ warning }: { warning: Warning }) {
         <span className="font-medium">{provision(warning.Source)}</span> の「{warning.Quoted}」
         {unit ? "は、条番号のあとの単位の字がない。" : "が指す先がない。"}
       </p>
-      <dl className="mt-3 grid gap-x-3 gap-y-2 text-sm sm:grid-cols-[7rem_1fr]">
+      <dl className="mt-3 grid gap-x-3 gap-y-2 text-base sm:grid-cols-[7rem_1fr]">
         <dt className={term}>条文</dt>
         <dd className={quote}>
           …<Emphasized text={warning.Context ?? ""} part={warning.Quoted} />…
@@ -167,7 +167,7 @@ function Overlap({ warning }: { warning: Warning }) {
         2 つの引用が、条文の「{warning.Quoted}
         」で一部だけ重なる。左から読むか右から読むかで、読み替えたあとの文が変わる。
       </p>
-      <dl className="mt-3 grid gap-x-3 gap-y-2 text-sm sm:grid-cols-[7rem_1fr]">
+      <dl className="mt-3 grid gap-x-3 gap-y-2 text-base sm:grid-cols-[7rem_1fr]">
         <dt className={term}>重なる句</dt>
         <dd className={quote}>{warning.Replacement ?? ""}</dd>
         <dt className={term}>左から読んだ文</dt>
@@ -193,7 +193,7 @@ function Numbering({ warning }: { warning: Warning }) {
       <p className={lead}>
         <span className="font-medium">{where}</span> に{what}
       </p>
-      <dl className="mt-3 grid gap-x-3 gap-y-2 text-sm sm:grid-cols-[7rem_1fr]">
+      <dl className="mt-3 grid gap-x-3 gap-y-2 text-base sm:grid-cols-[7rem_1fr]">
         <dt className={term}>2 つ目の文</dt>
         <dd className={quote}>{warning.Context}…</dd>
       </dl>
@@ -210,7 +210,7 @@ function Toc({ warning }: { warning: Warning }) {
           ? "目次の条の範囲に「第」のない条番号がある。"
           : "目次が書く条の範囲の外に、この章・節の条がある。"}
       </p>
-      <dl className="mt-3 grid gap-x-3 gap-y-2 text-sm sm:grid-cols-[7rem_1fr]">
+      <dl className="mt-3 grid gap-x-3 gap-y-2 text-base sm:grid-cols-[7rem_1fr]">
         <dt className={term}>目次</dt>
         <dd className={quote}>
           {warning.Context}
@@ -281,7 +281,7 @@ function Words({ warning }: { warning: Warning }) {
   return (
     <>
       <p className={lead}>{sentence}</p>
-      <dl className="mt-3 grid gap-x-3 gap-y-2 text-sm sm:grid-cols-[7rem_1fr]">
+      <dl className="mt-3 grid gap-x-3 gap-y-2 text-base sm:grid-cols-[7rem_1fr]">
         {(warning.Context ?? "") !== "" && (
           <>
             <dt className={term}>条文</dt>
@@ -367,9 +367,9 @@ function Card({ warning }: { warning: Warning }) {
       </div>
       <Body warning={warning} />
       {origin !== undefined && (
-        <p className="mt-3 text-xs leading-5 text-stone-600 dark:text-stone-300">{originText(origin)}</p>
+        <p className="mt-3 text-sm leading-6 text-stone-600 dark:text-stone-300">{originText(origin)}</p>
       )}
-      <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">
+      <p className="mt-3 text-sm text-stone-500 dark:text-stone-400">
         <a href={`#${warning.Id}`} className="font-mono">
           {warning.Id}
         </a>
@@ -497,7 +497,7 @@ export function App() {
             </Link>
           </div>
           <p className="mt-1 text-stone-600 dark:text-stone-300">日本の法令の linter</p>
-          <div className="mt-6 space-y-3 text-sm leading-7 text-stone-700 dark:text-stone-300">
+          <div className="mt-6 space-y-3 text-base leading-7 text-stone-700 dark:text-stone-300">
             <p>
               法令は、ほかの規定を位置 (第○条第○項)
               と文言の引用で指し、語を「以下「X」という。」と定義して使います。条文は改正のたびに一部だけが書き換えられるので、指す先のない参照、引用先にない引用、番号の重複のような食い違いが残ることがあります。ritsulint
@@ -565,7 +565,7 @@ export function App() {
 
         <section aria-label="絞り込み" className="mt-8 flex flex-wrap items-end gap-x-6 gap-y-4">
           <div>
-            <span id="confidence-label" className="block text-xs text-stone-600 dark:text-stone-400">
+            <span id="confidence-label" className="block text-sm text-stone-600 dark:text-stone-400">
               確度
             </span>
             <ToggleButtonGroup
@@ -579,7 +579,7 @@ export function App() {
                 <ToggleButton
                   key={c}
                   id={c}
-                  className={`-ml-px h-8 border border-stone-300 bg-white px-3 text-sm first:ml-0 first:rounded-l-md last:rounded-r-md data-[hovered]:bg-stone-100 data-[selected]:border-stone-800 data-[selected]:bg-stone-800 data-[selected]:text-white dark:border-stone-600 dark:bg-stone-800 dark:data-[hovered]:bg-stone-700 dark:data-[selected]:border-stone-200 dark:data-[selected]:bg-stone-200 dark:data-[selected]:text-stone-900 ${focusRing} data-[focus-visible]:z-10`}
+                  className={`-ml-px h-9 border border-stone-300 bg-white px-3 text-[15px] first:ml-0 first:rounded-l-md last:rounded-r-md data-[hovered]:bg-stone-100 data-[selected]:border-stone-800 data-[selected]:bg-stone-800 data-[selected]:text-white dark:border-stone-600 dark:bg-stone-800 dark:data-[hovered]:bg-stone-700 dark:data-[selected]:border-stone-200 dark:data-[selected]:bg-stone-200 dark:data-[selected]:text-stone-900 ${focusRing} data-[focus-visible]:z-10`}
                 >
                   {confidenceLabel[c]} <span className="tabular-nums opacity-70">{counts[c]}</span>
                 </ToggleButton>
@@ -587,9 +587,9 @@ export function App() {
             </ToggleButtonGroup>
           </div>
           <Select name="rule" selectedKey={rule} onSelectionChange={(k) => setRule(k ?? "すべて")}>
-            <Label className="block text-xs text-stone-600 dark:text-stone-400">検査</Label>
+            <Label className="block text-sm text-stone-600 dark:text-stone-400">検査</Label>
             <Button
-              className={`mt-1 flex h-8 w-56 items-center justify-between rounded-md border border-stone-300 bg-white px-3 text-sm data-[hovered]:bg-stone-100 dark:border-stone-600 dark:bg-stone-800 dark:data-[hovered]:bg-stone-700 ${focusRing}`}
+              className={`mt-1 flex h-9 w-64 items-center justify-between gap-2 rounded-md border border-stone-300 bg-white px-3 text-[15px] data-[hovered]:bg-stone-100 dark:border-stone-600 dark:bg-stone-800 dark:data-[hovered]:bg-stone-700 ${focusRing}`}
             >
               <SelectValue />
               <span aria-hidden="true" className="text-xs">
@@ -603,7 +603,7 @@ export function App() {
                     key={r}
                     id={r}
                     textValue={r === "すべて" ? r : ruleLabel[r]}
-                    className="flex cursor-default justify-between rounded px-2 py-1.5 text-sm text-stone-900 outline-none data-[focused]:bg-stone-100 data-[selected]:font-semibold dark:text-stone-100 dark:data-[focused]:bg-stone-700"
+                    className="flex cursor-default justify-between rounded px-2 py-1.5 text-[15px] text-stone-900 outline-none data-[focused]:bg-stone-100 data-[selected]:font-semibold dark:text-stone-100 dark:data-[focused]:bg-stone-700"
                   >
                     {r === "すべて" ? r : ruleLabel[r]}
                     {r !== "すべて" && <span className="tabular-nums opacity-70">{byRule.get(r) ?? 0}</span>}
@@ -613,9 +613,9 @@ export function App() {
             </Popover>
           </Select>
           <Select name="kind" selectedKey={kind} onSelectionChange={(k) => setKind(k ?? "すべて")}>
-            <Label className="block text-xs text-stone-600 dark:text-stone-400">法令の種類</Label>
+            <Label className="block text-sm text-stone-600 dark:text-stone-400">法令の種類</Label>
             <Button
-              className={`mt-1 flex h-8 w-40 items-center justify-between rounded-md border border-stone-300 bg-white px-3 text-sm data-[hovered]:bg-stone-100 dark:border-stone-600 dark:bg-stone-800 dark:data-[hovered]:bg-stone-700 ${focusRing}`}
+              className={`mt-1 flex h-9 w-40 items-center justify-between gap-2 rounded-md border border-stone-300 bg-white px-3 text-[15px] data-[hovered]:bg-stone-100 dark:border-stone-600 dark:bg-stone-800 dark:data-[hovered]:bg-stone-700 ${focusRing}`}
             >
               <SelectValue />
               <span aria-hidden="true" className="text-xs">
@@ -628,7 +628,7 @@ export function App() {
                   <ListBoxItem
                     key={k}
                     id={k}
-                    className="cursor-default rounded px-2 py-1.5 text-sm text-stone-900 outline-none data-[focused]:bg-stone-100 data-[selected]:font-semibold dark:text-stone-100 dark:data-[focused]:bg-stone-700"
+                    className="cursor-default rounded px-2 py-1.5 text-[15px] text-stone-900 outline-none data-[focused]:bg-stone-100 data-[selected]:font-semibold dark:text-stone-100 dark:data-[focused]:bg-stone-700"
                   >
                     {k}
                   </ListBoxItem>
@@ -637,16 +637,16 @@ export function App() {
             </Popover>
           </Select>
           <SearchField value={query} onChange={setQuery} className="min-w-48 flex-1">
-            <Label className="block text-xs text-stone-600 dark:text-stone-400">法令名・引用の文言</Label>
+            <Label className="block text-sm text-stone-600 dark:text-stone-400">法令名・引用の文言</Label>
             <Input
               name="q"
               placeholder="例: 施行規則"
-              className={`mt-1 h-8 w-full rounded-md border border-stone-300 bg-white px-3 text-sm placeholder:text-stone-400 dark:border-stone-600 dark:bg-stone-800 [&::-webkit-search-cancel-button]:hidden ${focusRing}`}
+              className={`mt-1 h-9 w-full rounded-md border border-stone-300 bg-white px-3 text-[15px] placeholder:text-stone-400 dark:border-stone-600 dark:bg-stone-800 [&::-webkit-search-cancel-button]:hidden ${focusRing}`}
             />
           </SearchField>
         </section>
 
-        <ul className="mt-3 space-y-0.5 text-xs text-stone-600 dark:text-stone-400">
+        <ul className="mt-3 space-y-1 text-sm leading-6 text-stone-600 dark:text-stone-400">
           {confidences.map((c) => (
             <li key={c}>
               確度 {confidenceLabel[c]}: {confidenceNote[c]}
@@ -655,12 +655,12 @@ export function App() {
         </ul>
 
         {rule !== "すべて" && (
-          <p className="mt-4 rounded-md bg-stone-100 px-3 py-2 text-sm leading-6 text-stone-700 dark:bg-stone-800 dark:text-stone-300">
+          <p className="mt-4 rounded-md bg-stone-100 px-3 py-2 text-base leading-7 text-stone-700 dark:bg-stone-800 dark:text-stone-300">
             {ruleLabel[rule as Rule]}: {ruleNote[rule as Rule]}
           </p>
         )}
 
-        <p className="mt-6 text-sm text-stone-700 dark:text-stone-300" aria-live="polite">
+        <p className="mt-6 text-base text-stone-700 dark:text-stone-300" aria-live="polite">
           {rows.length.toLocaleString()} 件、{laws.toLocaleString()} 法令
         </p>
         <ol className="mt-3 space-y-3">
@@ -669,7 +669,7 @@ export function App() {
           ))}
         </ol>
 
-        <p className="mt-8 text-xs leading-6 text-stone-500 dark:text-stone-400">
+        <p className="mt-8 text-sm leading-6 text-stone-500 dark:text-stone-400">
           法令のデータは e-Gov 法令検索の一括ダウンロードによります (基準日 {report.AsOf}
           )。条文の文言は各法令のリンク先で確かめられます。
         </p>
