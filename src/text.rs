@@ -5,7 +5,7 @@ use regex::Regex;
 
 use crate::generated::ritsulint_api as core;
 use crate::law::Law;
-use crate::read_as::{Provision, Warning, plain};
+use crate::read_as::{Confidence, Provision, Warning, plain};
 
 pub const BRACKET_RULE: &str = "brackets";
 pub const SPELLING_RULE: &str = "spelling";
@@ -128,7 +128,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
                     law,
                     BRACKET_RULE,
                     "unpaired",
-                    "medium",
+                    Confidence::Medium,
                     source.clone(),
                     chars[from..to].iter().collect(),
                     chars[from.saturating_sub(40)..(to + 40).min(chars.len())]
@@ -217,9 +217,9 @@ pub fn check(law: &Law) -> Vec<Warning> {
                     TERM_RULE,
                     "term-absent",
                     if target.text.contains(&stem) {
-                        "low"
+                        Confidence::Low
                     } else {
-                        "medium"
+                        Confidence::Medium
                     },
                     source.clone(),
                     whole.as_str().to_string(),
@@ -245,7 +245,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
                     law,
                     SPELLING_RULE,
                     "mixed-kana",
-                    "medium",
+                    Confidence::Medium,
                     source.clone(),
                     word.clone(),
                     context.clone(),

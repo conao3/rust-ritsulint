@@ -1,6 +1,6 @@
 use crate::generated::ritsulint_api as core;
 use crate::law::{Article, Law, Paragraph};
-use crate::read_as::{Provision, Warning, warning_id};
+use crate::read_as::{Confidence, Provision, Warning, warning_id};
 
 pub const RULE: &str = "relative-ref";
 pub const UNIT_RULE: &str = "missing-unit";
@@ -49,7 +49,7 @@ fn in_appendix(prefix: &[char]) -> bool {
 struct Found {
     rule: &'static str,
     status: &'static str,
-    confidence: &'static str,
+    confidence: Confidence,
     target: Option<Provision>,
     quoted: String,
     context: String,
@@ -90,7 +90,13 @@ fn paragraph_refs(
         };
         if r.kind == "missing-unit" {
             if !in_appendix(prefix) {
-                push(UNIT_RULE, "missing-unit", "high", None, String::new());
+                push(
+                    UNIT_RULE,
+                    "missing-unit",
+                    Confidence::High,
+                    None,
+                    String::new(),
+                );
             }
             continue;
         }
@@ -112,7 +118,13 @@ fn paragraph_refs(
                         article: other.num.clone(),
                         paragraph: count,
                     };
-                    push(RULE, "no-paragraph", "high", Some(target), shape(other));
+                    push(
+                        RULE,
+                        "no-paragraph",
+                        Confidence::High,
+                        Some(target),
+                        shape(other),
+                    );
                 }
             }
             "prev-paragraph-item" => {
@@ -132,17 +144,21 @@ fn paragraph_refs(
                         before.num,
                         before.items.len()
                     );
-                    push(RULE, "no-item", "high", Some(target), actual);
+                    push(RULE, "no-item", Confidence::High, Some(target), actual);
                 }
             }
             "prev-paragraphs" => {
                 if (position as u64) < count {
-                    let confidence = if position == 0 { "low" } else { "high" };
+                    let confidence = if position == 0 {
+                        Confidence::Low
+                    } else {
+                        Confidence::High
+                    };
                     push(RULE, "no-paragraph", confidence, None, shape(article));
                 }
             }
             "next-paragraph" if position + 1 >= article.paragraphs.len() => {
-                push(RULE, "no-paragraph", "high", None, shape(article));
+                push(RULE, "no-paragraph", Confidence::High, None, shape(article));
             }
             _ => {}
         }
@@ -164,7 +180,11 @@ fn item_refs(article: &Article, paragraph: &Paragraph, out: &mut Vec<Found>) {
                 out.push(Found {
                     rule: RULE,
                     status: "no-item",
-                    confidence: if position == 0 { "low" } else { "high" },
+                    confidence: if position == 0 {
+                        Confidence::Low
+                    } else {
+                        Confidence::High
+                    },
                     target: None,
                     quoted: chars[offset..(offset + length).min(chars.len())]
                         .iter()
@@ -229,7 +249,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
                     replacement: String::new(),
                     nearest: String::new(),
                     similarity: 0.0,
-                    confidence: f.confidence.to_string(),
+                    confidence: f.confidence,
                     context: f.context,
                     actual: f.actual,
                     target_law_id: String::new(),
@@ -266,7 +286,7 @@ mod tests {
         format!("<Article Num=\"{num}\">{body}</Article>")
     }
 
-    fn found(body: &str) -> Vec<(String, String, String, String)> {
+    fn found(body: &str) -> Vec<(String, String, Confidence, String)> {
         check(&law(body))
             .into_iter()
             .map(|w| (w.rule, w.status, w.confidence, w.quoted))
@@ -292,7 +312,7 @@ mod tests {
             [(
                 "relative-ref".to_string(),
                 "no-paragraph".to_string(),
-                "high".to_string(),
+                Confidence::High,
                 "前条第二項".to_string()
             )]
         );
@@ -344,7 +364,7 @@ mod tests {
             [(
                 "missing-unit".to_string(),
                 "missing-unit".to_string(),
-                "high".to_string(),
+                Confidence::High,
                 "第九十八第二項".to_string()
             )]
         );

@@ -2,7 +2,7 @@ use serde::Serialize;
 
 use crate::generated::ritsulint_api as core;
 use crate::law::Law;
-use crate::read_as::{Clause, Provision, Warning, warning_id};
+use crate::read_as::{Clause, Confidence, Provision, Warning, warning_id};
 
 pub const RULE: &str = "read-as-overlap";
 
@@ -196,7 +196,7 @@ pub fn check(law: &Law, clauses: &[Clause]) -> (Counts, Vec<Warning>, Vec<Group>
                 replacement,
                 nearest: String::new(),
                 similarity: 0.0,
-                confidence: "medium".to_string(),
+                confidence: Confidence::Medium,
                 context,
                 actual,
                 target_law_id: String::new(),

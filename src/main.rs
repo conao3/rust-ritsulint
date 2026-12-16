@@ -1,3 +1,4 @@
+mod check;
 mod external;
 mod findings;
 mod generated;
@@ -15,11 +16,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum, builder::PossibleValuesParser};
 use serde::Serialize;
 
 use law::Law;
-use read_as::{Clause, Counts, Warning};
+use read_as::{Clause, Confidence, Counts, Warning};
 
 const EXIT_USAGE: u8 = 252;
 const EXIT_INPUT: u8 = 254;
@@ -121,14 +122,52 @@ fn valid_date(as_of: &str) -> Result<(), (u8, String)> {
     Ok(())
 }
 
+const RULES: [&str; 13] = [
+    read_as::RULE,
+    external::RULE,
+    reading::RULE,
+    relative_ref::RULE,
+    relative_ref::UNIT_RULE,
+    structure::NUMBER_RULE,
+    structure::TOC_RULE,
+    text::TERM_RULE,
+    text::BRACKET_RULE,
+    text::SPELLING_RULE,
+    terms::UNUSED_RULE,
+    terms::NEAR_RULE,
+    terms::SCOPE_RULE,
+];
+
+#[derive(Args)]
+struct CheckOptions {
+    /// Report only this rule (repeat to include several)
+    #[arg(long = "rule", value_parser = PossibleValuesParser::new(RULES))]
+    rules: Vec<String>,
+    /// Report warnings at this confidence or higher
+    #[arg(long, value_enum)]
+    min_confidence: Option<Confidence>,
+    /// Exit with status 1 if any reported warnings remain
+    #[arg(long)]
+    fail_on_warnings: bool,
+}
+
+impl CheckOptions {
+    fn includes(&self, warning: &Warning) -> bool {
+        (self.rules.is_empty() || self.rules.contains(&warning.rule))
+            && self
+                .min_confidence
+                .is_none_or(|min| warning.confidence >= min)
+    }
+}
+
 #[derive(Subcommand)]
 enum LawCommand {
     /// Check one law XML file
     CheckLaw {
         #[arg(long)]
         xml_file: PathBuf,
-        #[arg(long)]
-        fail_on_warnings: bool,
+        #[command(flatten)]
+        options: CheckOptions,
     },
 }
 
@@ -141,8 +180,8 @@ enum CorpusCommand {
         /// The date as YYYYMMDD; of each law, the latest revision enforced on or before it
         #[arg(long)]
         as_of: String,
-        #[arg(long)]
-        fail_on_warnings: bool,
+        #[command(flatten)]
+        options: CheckOptions,
     },
     /// Write the Lean theorems for the high-confidence read-as warnings
     WriteFindings {
@@ -223,20 +262,14 @@ fn check_files(files: &[PathBuf], debug: bool, corpus: bool) -> Report {
                 if law.articles.iter().all(|a| a.num.is_empty()) {
                     report.laws_without_articles += 1;
                 }
-                let (counts, warnings, clauses) = read_as::check(&law);
-                let (readings, overlaps, groups) = reading::check(&law, &clauses);
-                report.readings.add(&readings);
-                report.warnings.extend(overlaps);
+                let findings = check::law(&law);
+                report.counts.add(&findings.counts);
+                report.readings.add(&findings.readings);
+                report.warnings.extend(findings.warnings);
                 if debug {
-                    report.clauses.extend(clauses);
-                    report.reading_groups.extend(groups);
+                    report.clauses.extend(findings.clauses);
+                    report.reading_groups.extend(findings.reading_groups);
                 }
-                report.counts.add(&counts);
-                report.warnings.extend(warnings);
-                report.warnings.extend(relative_ref::check(&law));
-                report.warnings.extend(structure::check(&law));
-                report.warnings.extend(terms::check(&law));
-                report.warnings.extend(text::check(&law));
                 if corpus {
                     pending.extend(external::collect(&law));
                     index.add(&law, file.clone());
@@ -252,9 +285,6 @@ fn check_files(files: &[PathBuf], debug: bool, corpus: bool) -> Report {
         report.external_checked = counts.checked;
         report.external_matched = counts.matched;
         report.warnings.extend(warnings);
-    }
-    for w in &report.warnings {
-        *report.rules.entry(w.rule.clone()).or_default() += 1;
     }
     report
 }
@@ -335,26 +365,22 @@ fn run(cli: Cli) -> Result<u8, (u8, String)> {
         return Ok(0);
     }
     let corpus = matches!(cli.command, Command::Corpus { .. });
-    let (files, fail_on_warnings) = match cli.command {
+    let (files, options) = match cli.command {
         Command::Law {
-            command:
-                LawCommand::CheckLaw {
-                    xml_file,
-                    fail_on_warnings,
-                },
-        } => (vec![xml_file], fail_on_warnings),
+            command: LawCommand::CheckLaw { xml_file, options },
+        } => (vec![xml_file], options),
         Command::Corpus {
             command:
                 CorpusCommand::CheckCorpus {
                     xml_dir,
                     as_of,
-                    fail_on_warnings,
+                    options,
                 },
         } => {
             valid_date(&as_of)?;
             (
                 revision_files(&xml_dir, &as_of).map_err(|e| (EXIT_INPUT, e))?,
-                fail_on_warnings,
+                options,
             )
         }
         Command::History { .. }
@@ -362,7 +388,7 @@ fn run(cli: Cli) -> Result<u8, (u8, String)> {
             command: CorpusCommand::WriteFindings { .. },
         } => unreachable!("handled above"),
     };
-    let report = check_files(&files, cli.debug, corpus);
+    let mut report = check_files(&files, cli.debug, corpus);
     if report.laws == 0 {
         let detail = report
             .unreadable
@@ -371,8 +397,12 @@ fn run(cli: Cli) -> Result<u8, (u8, String)> {
             .unwrap_or_else(|| "no law XML found".to_string());
         return Err((EXIT_INPUT, detail));
     }
+    report.warnings.retain(|w| options.includes(w));
+    for w in &report.warnings {
+        *report.rules.entry(w.rule.clone()).or_default() += 1;
+    }
     print_report(&report, cli.output);
-    Ok(if fail_on_warnings && !report.warnings.is_empty() {
+    Ok(if options.fail_on_warnings && !report.warnings.is_empty() {
         EXIT_FOUND
     } else {
         0

@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::law::Law;
-use crate::read_as::{Provision, Warning, plain};
+use crate::read_as::{Confidence, Provision, Warning, plain};
 
 pub const NEAR_RULE: &str = "near-term";
 pub const SCOPE_RULE: &str = "definition-scope";
@@ -195,7 +195,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
                 law,
                 NEAR_RULE,
                 "near-term",
-                "low",
+                Confidence::Low,
                 source,
                 word,
                 around(&main, at, length),
@@ -210,7 +210,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
                 law,
                 UNUSED_RULE,
                 "unused-definition",
-                "medium",
+                Confidence::Medium,
                 d.source.clone(),
                 d.term.clone(),
                 d.context.clone(),
@@ -268,7 +268,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
                 law,
                 SCOPE_RULE,
                 "definition-scope",
-                "low",
+                Confidence::Low,
                 Provision {
                     article: article.num.clone(),
                     paragraph: paragraph.num,

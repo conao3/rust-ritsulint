@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::generated::ritsulint_api as core;
 use crate::law::Law;
-use crate::read_as::{Provision, Warning, warning_id};
+use crate::read_as::{Confidence, Provision, Warning, warning_id};
 
 pub const NUMBER_RULE: &str = "numbering";
 pub const TOC_RULE: &str = "toc-range";
@@ -203,11 +203,10 @@ pub fn check(law: &Law) -> Vec<Warning> {
             nearest: String::new(),
             similarity: 0.0,
             confidence: if f.status == "item-gap" {
-                "medium"
+                Confidence::Medium
             } else {
-                "high"
-            }
-            .to_string(),
+                Confidence::High
+            },
             context: f.context,
             actual: f.actual,
             target_law_id: String::new(),

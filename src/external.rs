@@ -6,7 +6,9 @@ use regex::Regex;
 
 use crate::generated::ritsulint_api as core;
 use crate::law::Law;
-use crate::read_as::{Provision, Status, Warning, nearest, similarity, status_of, warning_id};
+use crate::read_as::{
+    Confidence, Provision, Status, Warning, nearest, similarity, status_of, warning_id,
+};
 
 pub const RULE: &str = "read-as-quote-external";
 
@@ -310,11 +312,10 @@ pub fn check(
             similarity: similarity(&p.quoted, &near),
             nearest: near,
             confidence: if TRANSITIONAL.iter().any(|w| p.law_title.contains(w)) {
-                "low"
+                Confidence::Low
             } else {
-                "medium"
-            }
-            .to_string(),
+                Confidence::Medium
+            },
             context: String::new(),
             actual: String::new(),
             target_law_id: law.law_id.clone(),
@@ -400,7 +401,7 @@ mod tests {
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].rule, RULE);
         assert_eq!(warnings[0].status, "absent");
-        assert_eq!(warnings[0].confidence, "medium");
+        assert_eq!(warnings[0].confidence, Confidence::Medium);
         assert_eq!(warnings[0].target_law_id, "100AC0000000001");
         assert_eq!(warnings[0].target_law_title, "対象法");
         assert_eq!(warnings[0].quoted, "二十日");
@@ -571,6 +572,6 @@ mod tests {
         );
         assert_eq!(counts.checked, 1);
         assert_eq!(warnings.len(), 1);
-        assert_eq!(warnings[0].confidence, "low");
+        assert_eq!(warnings[0].confidence, Confidence::Low);
     }
 }

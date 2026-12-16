@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::check;
 use crate::law::Law;
 use crate::read_as::{self, Clause, Warning};
-use crate::{relative_ref, structure, terms, text};
 
 /// Since which revision a warning of the latest revision has been given, and what the revision
 /// before that had in its place.
@@ -37,15 +37,11 @@ fn read(file: &Path) -> Option<Revision> {
     if law.articles.is_empty() {
         return None;
     }
-    let (_, mut warnings, clauses) = read_as::check(&law);
-    warnings.extend(relative_ref::check(&law));
-    warnings.extend(structure::check(&law));
-    warnings.extend(terms::check(&law));
-    warnings.extend(text::check(&law));
+    let findings = check::law(&law);
     Some(Revision {
         id: law.revision_id,
-        warnings,
-        clauses,
+        warnings: findings.warnings,
+        clauses: findings.clauses,
     })
 }
 
@@ -241,6 +237,28 @@ mod tests {
         assert_eq!(found[0].first_revision_id, rev2);
         assert_eq!(found[0].kind, "clause-new");
         assert_eq!(found[0].revisions, 2);
+    }
+
+    #[test]
+    fn includes_the_origin_of_read_as_overlap_warnings() {
+        let dir = TempDir::new("overlap");
+        let rev1 = "999AC0000000001_20250101_000000000000000";
+        let rev2 = "999AC0000000001_20260101_508AC0000000001";
+        let target = article("1", &["当該変更の登録の日から起算する。"]);
+        let earlier = dir.write_revision(rev1, &target);
+        let clause = article(
+            "2",
+            &[
+                "この場合において、前条中「変更の登録」とあるのは「指定の変更」と、「登録の日」とあるのは「指定の日」と読み替えるものとする。",
+            ],
+        );
+        let latest = dir.write_revision(rev2, &(target + &clause));
+        let files = BTreeMap::from([("999AC0000000001".to_string(), vec![earlier, latest])]);
+        let found = origins(&files);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].rule, crate::reading::RULE);
+        assert_eq!(found[0].first_revision_id, rev2);
+        assert_eq!(found[0].kind, "introduced");
     }
 
     #[test]

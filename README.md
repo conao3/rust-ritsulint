@@ -97,7 +97,9 @@ The rules read the main provisions. A law whose main provisions are paragraphs w
 `corpus check-corpus` reads the directory the e-Gov [bulk download](https://laws.e-gov.go.jp/bulkdownload/) unpacks (`<law id>_<enforcement date>_<amendment id>/<same name>.xml`) and checks, of each law, the latest revision enforced on or before `--as-of`.
 
 - `--output json|text|table` selects the format (default `json`). Keys are in PascalCase.
-- `--fail-on-warnings` makes the exit code 1 when there is a warning.
+- On `law check-law` and `corpus check-corpus`, repeat `--rule RULE` to report only the listed rules, or use `--min-confidence low|medium|high` to report warnings at or above that confidence. The filters can be combined.
+- The filters affect `Warnings`, totals by rule (`Rules`), and `--fail-on-warnings`. They do not change which checks run, their diagnostic counts, debug clauses, or warning IDs.
+- `--fail-on-warnings` makes the exit code 1 when there is a warning in the report.
 - `--debug` adds `Clauses` to the JSON: every read-as clause with its source, the words before 中, the resolved provisions, the quoted words, the replacement and the result (`present`, `absent`, `other-paragraph`, `no-paragraph`, `no-article`, `external`, `unsupported`).
 - Exit codes: 0 success, 1 warnings found with `--fail-on-warnings`, 252 wrong command line, 254 unreadable input.
 

@@ -1,3 +1,4 @@
+use clap::ValueEnum;
 use leanfran::Nat;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -12,6 +13,14 @@ pub const RULE: &str = "read-as-quote";
 pub struct Provision {
     pub article: String,
     pub paragraph: u64,
+}
+
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Confidence {
+    Low,
+    Medium,
+    High,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -30,7 +39,7 @@ pub struct Warning {
     pub replacement: String,
     pub nearest: String,
     pub similarity: f64,
-    pub confidence: String,
+    pub confidence: Confidence,
     /// The words around the place the warning is about, for rules other than `read-as-quote`.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub context: String,
@@ -320,7 +329,7 @@ pub fn plain(
     law: &Law,
     rule: &str,
     status: &str,
-    confidence: &str,
+    confidence: Confidence,
     source: Provision,
     quoted: String,
     context: String,
@@ -341,7 +350,7 @@ pub fn plain(
         replacement: String::new(),
         nearest: String::new(),
         similarity: 0.0,
-        confidence: confidence.to_string(),
+        confidence,
         context,
         actual,
         target_law_id: String::new(),
@@ -472,11 +481,11 @@ fn check_article(
                 .unwrap_or_default();
             let sim = similarity(&f.quoted, &near);
             let confidence = if (f.after_law_name && sim < 0.75) || external_block {
-                "low"
+                Confidence::Low
             } else if names_article(&f.scope) && best != Status::NoArticle {
-                "high"
+                Confidence::High
             } else {
-                "medium"
+                Confidence::Medium
             };
             counts.warnings += 1;
             out.push(Warning {
@@ -509,7 +518,7 @@ fn check_article(
                 replacement: f.replacement,
                 nearest: near,
                 similarity: sim,
-                confidence: confidence.to_string(),
+                confidence,
                 context: String::new(),
                 actual: String::new(),
                 target_law_id: String::new(),
@@ -522,7 +531,7 @@ fn check_article(
             .count();
         if missing >= 2 {
             for w in &mut out[first..] {
-                w.confidence = "low".to_string();
+                w.confidence = Confidence::Low;
             }
         }
     }
@@ -563,7 +572,7 @@ mod tests {
         format!("<Article Num=\"{num}\">{body}</Article>")
     }
 
-    fn statuses(body: &str) -> Vec<(String, String, String)> {
+    fn statuses(body: &str) -> Vec<(String, Confidence, String)> {
         check(&law(body))
             .1
             .into_iter()
@@ -587,7 +596,7 @@ mod tests {
         let found = statuses(&body);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].0, "absent");
-        assert_eq!(found[0].1, "high");
+        assert_eq!(found[0].1, Confidence::High);
     }
 
     #[test]
@@ -620,7 +629,7 @@ mod tests {
             found,
             vec![(
                 "no-paragraph".to_string(),
-                "high".to_string(),
+                Confidence::High,
                 "二通".to_string()
             )]
         );
