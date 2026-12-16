@@ -80,14 +80,12 @@ fn text_of(node: Node) -> String {
     out
 }
 
-const NOT_PROSE: [&str; 12] = [
+const NOT_PROSE: [&str; 10] = [
     "Rt",
     "ParagraphNum",
     "ParagraphCaption",
     "ItemTitle",
-    "Subitem1Title",
-    "Subitem2Title",
-    "Subitem3Title",
+    "NewProvision",
     "TableStruct",
     "Table",
     "FigStruct",
@@ -101,8 +99,12 @@ fn collect_prose(node: Node, out: &mut String) {
             if let Some(t) = child.text() {
                 out.extend(t.chars().filter(|c| !c.is_whitespace()));
             }
-        } else if child.is_element() && !NOT_PROSE.contains(&child.tag_name().name()) {
-            collect_prose(child, out);
+        } else if child.is_element() {
+            let tag = child.tag_name().name();
+            let subitem_title = tag.starts_with("Subitem") && tag.ends_with("Title");
+            if !subitem_title && !NOT_PROSE.contains(&tag) {
+                collect_prose(child, out);
+            }
         }
     }
 }
@@ -138,6 +140,23 @@ fn paragraphs_of(node: Node) -> Vec<Paragraph> {
         .collect()
 }
 
+/// Articles under the law's structural divisions, not articles quoted inside amendments.
+fn collect_articles<'a, 'input>(
+    node: Node<'a, 'input>,
+    recursive: bool,
+    out: &mut Vec<Node<'a, 'input>>,
+) {
+    for child in node.children().filter(Node::is_element) {
+        match child.tag_name().name() {
+            "Article" => out.push(child),
+            "Part" | "Chapter" | "Section" | "Subsection" | "Division" if recursive => {
+                collect_articles(child, recursive, out);
+            }
+            _ => {}
+        }
+    }
+}
+
 fn body_tag(toc_tag: &str) -> Option<&'static str> {
     match toc_tag {
         "TOCPart" => Some("Part"),
@@ -162,21 +181,13 @@ fn collect_toc(toc: Node, body: Option<Node>, out: &mut Vec<TocEntry>) {
             .children()
             .any(|n| n.is_element() && body_tag(n.tag_name().name()).is_some());
         if let Some(range) = entry.children().find(|n| n.has_tag_name("ArticleRange")) {
-            let nums: Vec<&str> = found
-                .map(|f| {
-                    if nested {
-                        f.children()
-                            .filter(|n| n.has_tag_name("Article"))
-                            .filter_map(|n| n.attribute("Num"))
-                            .collect()
-                    } else {
-                        f.descendants()
-                            .filter(|n| n.has_tag_name("Article"))
-                            .filter_map(|n| n.attribute("Num"))
-                            .collect()
-                    }
-                })
-                .unwrap_or_default();
+            let mut articles = Vec::new();
+            if let Some(body) = found {
+                collect_articles(body, !nested, &mut articles);
+            }
+            let mut nums = articles.into_iter().filter_map(|n| n.attribute("Num"));
+            let first = nums.next();
+            let last = nums.next_back().or(first);
             out.push(TocEntry {
                 label: entry
                     .children()
@@ -184,10 +195,7 @@ fn collect_toc(toc: Node, body: Option<Node>, out: &mut Vec<TocEntry>) {
                     .map(text_of)
                     .unwrap_or_default(),
                 range: text_of(range),
-                body: match (nums.first(), nums.last()) {
-                    (Some(a), Some(b)) => Some((a.to_string(), b.to_string())),
-                    _ => None,
-                },
+                body: first.zip(last).map(|(a, b)| (a.to_string(), b.to_string())),
             });
         }
         collect_toc(entry, found, out);
@@ -216,32 +224,27 @@ impl Law {
             .next()
             .unwrap_or(revision_id)
             .to_string();
-        let title = doc
-            .descendants()
-            .find(|n| n.has_tag_name("LawTitle"))
+        let law = doc.descendants().find(|n| n.has_tag_name("Law"));
+        let body = law.and_then(|n| n.children().find(|n| n.has_tag_name("LawBody")));
+        let main = body.and_then(|n| n.children().find(|n| n.has_tag_name("MainProvision")));
+        let title = body
+            .and_then(|n| n.children().find(|n| n.has_tag_name("LawTitle")))
             .map(text_of)
             .unwrap_or_default();
-        let law_num = doc
-            .descendants()
-            .find(|n| n.has_tag_name("LawNum"))
+        let law_num = law
+            .and_then(|n| n.children().find(|n| n.has_tag_name("LawNum")))
             .map(text_of)
             .unwrap_or_default();
         let mut toc = Vec::new();
-        if let Some(node) = doc.descendants().find(|n| n.has_tag_name("TOC")) {
-            collect_toc(
-                node,
-                doc.descendants().find(|n| n.has_tag_name("MainProvision")),
-                &mut toc,
-            );
+        if let Some(node) = body.and_then(|n| n.children().find(|n| n.has_tag_name("TOC"))) {
+            collect_toc(node, main, &mut toc);
         }
-        let full_text = doc
-            .descendants()
-            .find(|n| n.has_tag_name("LawBody"))
-            .map(text_of)
-            .unwrap_or_default();
+        let full_text = body.map(text_of).unwrap_or_default();
         let mut articles = Vec::new();
-        if let Some(main) = doc.descendants().find(|n| n.has_tag_name("MainProvision")) {
-            for node in main.descendants().filter(|n| n.has_tag_name("Article")) {
+        if let Some(main) = main {
+            let mut nodes = Vec::new();
+            collect_articles(main, true, &mut nodes);
+            for node in nodes {
                 articles.push(Article {
                     num: node.attribute("Num").unwrap_or_default().to_string(),
                     text: text_of(node),
@@ -283,5 +286,80 @@ impl Law {
 impl Article {
     pub fn paragraph(&self, num: u64) -> Option<&Paragraph> {
         self.paragraphs.iter().find(|p| p.num == num)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn structural_articles_exclude_amendments_and_supplementary_provisions() {
+        let xml = r#"
+            <Law><LawBody>
+              <TOC><TOCChapter Num="1"><ArticleRange>（第一条―第二条）</ArticleRange></TOCChapter></TOC>
+              <MainProvision><Chapter Num="1">
+                <Article Num="1"><Paragraph Num="1">
+                  <ParagraphSentence><Sentence>改正する。</Sentence></ParagraphSentence>
+                  <AmendProvision><NewProvision>
+                    <Article Num="99"><Paragraph Num="1"><ParagraphSentence>改正文</ParagraphSentence></Paragraph></Article>
+                  </NewProvision></AmendProvision>
+                </Paragraph></Article>
+                <Section Num="1"><Article Num="2"><Paragraph Num="1"><ParagraphSentence>前条第一項</ParagraphSentence></Paragraph></Article></Section>
+              </Chapter></MainProvision>
+              <SupplProvision><Article Num="3"><Paragraph Num="1"><ParagraphSentence>附則</ParagraphSentence></Paragraph></Article></SupplProvision>
+            </LawBody></Law>
+        "#;
+        let law = Law::from_xml(xml, "999AC0000000001").expect("the XML parses");
+        let numbers: Vec<_> = law.articles.iter().map(|a| a.num.as_str()).collect();
+        assert_eq!(numbers, ["1", "2"]);
+        assert!(law.article("99").is_none());
+        assert!(law.article("3").is_none());
+        assert_eq!(law.toc[0].body, Some(("1".into(), "2".into())));
+        assert_eq!(law.articles[0].paragraphs[0].prose, "改正する。");
+        assert!(law.full_text.contains("改正文"));
+        assert!(law.full_text.contains("附則"));
+    }
+
+    #[test]
+    fn an_amendment_does_not_hide_articleless_main_paragraphs() {
+        let xml = r#"
+            <Law><LawBody><MainProvision>
+              <Paragraph Num="1"><ParagraphSentence>本文</ParagraphSentence>
+                <AmendProvision><NewProvision><Article Num="9"/></NewProvision></AmendProvision>
+              </Paragraph>
+              <Paragraph Num="2"><ParagraphSentence>前二項の規定による。</ParagraphSentence></Paragraph>
+            </MainProvision></LawBody></Law>
+        "#;
+        let law = Law::from_xml(xml, "999AC0000000001").expect("the XML parses");
+        assert_eq!(law.articles.len(), 1);
+        assert_eq!(law.articles[0].num, "");
+        assert_eq!(law.articles[0].paragraphs.len(), 2);
+        let warnings = crate::relative_ref::check(&law);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].quoted, "前二項");
+    }
+
+    #[test]
+    fn deeper_subitem_titles_are_not_prose() {
+        let xml = r#"
+            <Law><LawBody><MainProvision><Paragraph Num="1">
+              <ParagraphSentence><Sentence>本文<Ruby>条<Rt>じょう</Rt></Ruby>。</Sentence></ParagraphSentence>
+              <Item Num="1"><ItemTitle>一</ItemTitle><ItemSentence><Sentence>項目。</Sentence></ItemSentence>
+                <Subitem1 Num="1"><Subitem1Title>イ</Subitem1Title><Subitem1Sentence>細目。</Subitem1Sentence>
+                  <Subitem2 Num="1"><Subitem2Title>（１）</Subitem2Title>
+                    <Subitem3 Num="1"><Subitem3Title>（ａ）</Subitem3Title>
+                      <Subitem4 Num="1"><Subitem4Title>前二項</Subitem4Title><Subitem4Sentence>深い細目。</Subitem4Sentence></Subitem4>
+                    </Subitem3>
+                  </Subitem2>
+                </Subitem1>
+              </Item>
+            </Paragraph></MainProvision></LawBody></Law>
+        "#;
+        let law = Law::from_xml(xml, "999AC0000000001").expect("the XML parses");
+        let paragraph = &law.articles[0].paragraphs[0];
+        assert_eq!(paragraph.prose, "本文条。項目。細目。深い細目。");
+        assert_eq!(paragraph.items[0].sentence, "項目。");
+        assert!(crate::relative_ref::check(&law).is_empty());
     }
 }
