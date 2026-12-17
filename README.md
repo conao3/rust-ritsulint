@@ -138,7 +138,7 @@ It holds for all clauses and all texts. `swap_differs` proves that two clauses e
 
 **On the laws.** Of the provisions read under two or more clauses of one paragraph (4,854 as of 2026-11-17), 4,602 are independent, so replacing clause by clause gives the text read at once. In 219 the two readings differ, and 12 get a `read-as-overlap` warning. `make corpus-check` requires that no independent provision reads differently, which checks the generated Rust against the theorem on every law.
 
-**The audit.** `make audit` breaks `starts`, `pick`, `segs`, `applyAll`, `applySeq`, `rightToLeft`, `noStart`, `clean`, `step` and `independentRev` in small ways ([leanassay](https://github.com/conao3/lean-leanassay)) and requires that the theorems tell every broken version from the original: 54 of 54.
+**The audit.** `make audit` uses leanassay to test the theorems against changes to `starts`, `pick`, `segs`, `applyAll`, `applySeq`, `rightToLeft`, `noStart`, `clean`, `step` and `independentRev`. The theorems refute all 54 read-as mutants that typecheck. The full audit reports 203 mutants, with 137 killed, 11 equivalent, 55 that fail to typecheck, zero holes, zero untested mutants and zero timeouts. [Pinned leanassay revision](https://github.com/conao3/lean-leanassay/tree/bec28b8c18267608db23af7d22b989170011a2d2)
 
 **Certificates.** `lean/Ritsulint/Findings.lean` has one kernel-checked computation for each high-confidence `read-as-quote` warning whose quoted words are absent from a provision the law has (36 for 35 warnings): the clause, applied to the text the linter took for the provision, leaves it as it is. A certificate is about the lists written in it. Which law and provision they come from is in its comment. `make findings CORPUS=path/to/xml AS_OF=20261117` writes the file.
 
@@ -161,6 +161,8 @@ nix develop --command make check-generated
 nix build
 nix develop --command make corpus-check CORPUS=path/to/xml AS_OF=20261117
 ```
+
+`make check` builds the Lean package with warnings treated as errors. It then runs leankeel on `lean/Ritsulint.lean` and `lean/Ritsulint/`. The rules in `leankeel.toml` deny `sorry`, custom axioms, dependencies on nonstandard axioms, `unsafe` declarations, `@[extern]` and `@[implemented_by]`. CI runs the same check. [leankeel](https://github.com/conao3/rust-leankeel)
 
 `make corpus-check` runs the linter over a local copy of the bulk download and requires a high-confidence warning for every rule and law listed in `tests/corpus-expected.txt`, and that no provision with independent read-as clauses reads differently one after another and at once.
 

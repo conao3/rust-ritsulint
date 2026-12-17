@@ -28,7 +28,8 @@ lint:
 
 .PHONY: test
 test:
-	cd lean && lake build --wfail
+	lake -d lean build --wfail
+	leankeel --output text source check-source --config leankeel.toml --paths lean/Ritsulint.lean lean/Ritsulint
 	cargo test
 
 .PHONY: check

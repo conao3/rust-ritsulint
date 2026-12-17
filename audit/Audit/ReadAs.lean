@@ -26,13 +26,36 @@ instance : Arbitrary (Clause Int) :=
     let r ← smallWords
     pure ⟨q, r⟩⟩
 
-#assay Ritsulint.ReadAs.starts
-#assay Ritsulint.ReadAs.pick
-#assay Ritsulint.ReadAs.segs
+/-- The two reading results of the swap example, both of which constrain `pick` and `segs`. -/
+private theorem swapReadings {α : Type} [DecidableEq α] (x y : α) (h : x ≠ y) :
+    applyAll [⟨[x], [y]⟩, ⟨[y], [x]⟩] [x, y] = [y, x]
+      ∧ applySeq [⟨[x], [y]⟩, ⟨[y], [x]⟩] [x, y] = [x, x] :=
+  ⟨(swap_differs x y h).1, (swap_differs x y h).2.1⟩
+
+#assay Ritsulint.ReadAs.starts using
+  apply_quoted swap_differs crossing_differs pick_longer pick_first independent_apart
+  independent_same_words apply_of_not_occurs vacuous_of_absent
+
+#assay Ritsulint.ReadAs.pick using
+  apply_cons apply_quoted apply_noStart apply_clean apply_applyAll swapReadings crossing_differs
+  pick_longer pick_first independent_apart independent_same_words apply_of_not_occurs vacuous_of_absent
+
+#assay Ritsulint.ReadAs.segs using
+  segs_append applyAll_nil_aux applyAll_nil apply_cons apply_quoted apply_noStart apply_clean
+  apply_applyAll applySeq_eq_applyAll_rev applySeq_eq_applyAll swapReadings crossing_differs
+  independent_apart independent_same_words apply_of_not_occurs vacuous_of_absent
+
 #assay Ritsulint.ReadAs.applyAll
 #assay Ritsulint.ReadAs.applySeq
 #assay Ritsulint.ReadAs.rightToLeft
-#assay Ritsulint.ReadAs.noStart
-#assay Ritsulint.ReadAs.clean
+
+#assay Ritsulint.ReadAs.noStart using
+  apply_noStart apply_clean apply_applyAll applySeq_eq_applyAll_rev applySeq_eq_applyAll
+  swap_differs independent_apart independent_same_words
+
+#assay Ritsulint.ReadAs.clean using
+  cleanScan_eq apply_clean apply_applyAll applySeq_eq_applyAll_rev applySeq_eq_applyAll
+  swap_differs independent_apart independent_same_words
+
 #assay Ritsulint.ReadAs.step
 #assay Ritsulint.ReadAs.independentRev
