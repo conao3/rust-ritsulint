@@ -1,4 +1,4 @@
-import Assay
+import Leanassay
 import Ritsulint.Api
 import Audit.Core
 

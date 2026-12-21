@@ -1,4 +1,4 @@
-import Assay
+import Leanassay
 import Ritsulint.Properties
 
 set_option assay.maxSize 9999 in

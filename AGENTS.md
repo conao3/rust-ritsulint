@@ -26,7 +26,7 @@
 ## Verification
 
 - `nix develop --command make check` runs treefmt, Clippy, `lake -d lean build --wfail`, leankeel and `cargo test`. CI runs this target. leankeel checks `lean/Ritsulint.lean` and `lean/Ritsulint/` with the six deny rules in `leankeel.toml`.
-- `nix develop --command make audit` runs the theorem audit with leanassay at `bec28b8c18267608db23af7d22b989170011a2d2`. Lake resolves leanassay and Plausible from `audit/lake-manifest.json`.
+- `nix develop --command make audit` runs the theorem audit with leanassay at `da091b2d76c449ecb2894de1e7f9650c5a2edb0f`. Lake resolves leanassay and Plausible from `audit/lake-manifest.json`.
 - `nix develop --command make check-generated`: regenerates `src/generated/` and fails on a difference.
 - `nix build`: the package `nix run` starts.
 - `nix develop --command make corpus-check CORPUS=<dir> AS_OF=<YYYYMMDD>`: the full corpus. Run it after changing `Core.lean` or `read_as.rs`. The corpus is the unpacked e-Gov bulk download and is not in the repository.
