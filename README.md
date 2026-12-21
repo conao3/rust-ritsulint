@@ -78,6 +78,12 @@ For `read-as-quote`, `Confidence` tells how sure the linter is of the provision 
 
 A clause that names a provision of another law, a provision that another read-as has already changed (`…において読み替えて準用する第…条中`), a range (`第…条から第…条まで`) or `これらの規定` is counted in `External` or `Unsupported` and gives no warning. A paragraph that gives its read-as as a table (`読み替えられる字句`, `…欄に掲げる字句`) is counted in `TableParagraphs` and skipped. Supplementary provisions aren't read.
 
+## Install
+
+```sh
+cargo install ritsulint
+```
+
 ## Usage
 
 ```sh
@@ -178,6 +184,18 @@ nix develop --command make site-deploy
 ```
 
 `make site-data` writes `site/data/warnings.json`, `make site-origins` writes `site/data/origins.json`, and `make site-deploy` needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+
+## Release
+
+Once crates.io Trusted Publishing is configured for `release.yml`, maintainers can
+publish a patch release from `master` with GitHub CLI.
+
+```sh
+gh workflow run release.yml --repo conao3/rust-ritsulint --ref master -f version_bump=patch
+```
+
+Use `minor` or `major` for larger version bumps. The workflow updates Cargo and Nix,
+pushes the commit and annotated tag together, publishes the crate and creates a GitHub Release.
 
 ## License
 
