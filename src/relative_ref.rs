@@ -34,8 +34,12 @@ fn shape(article: &Article) -> String {
 }
 
 fn snippet(chars: &[char], offset: usize, length: usize) -> String {
-    let from = offset.saturating_sub(25);
-    let to = (offset + length + 25).min(chars.len());
+    let clamped = offset.min(chars.len());
+    let from = clamped.saturating_sub(25);
+    let to = clamped
+        .saturating_add(length)
+        .saturating_add(25)
+        .min(chars.len());
     chars[from..to].iter().collect()
 }
 
@@ -72,11 +76,11 @@ fn paragraph_refs(
     let chars: Vec<char> = text.chars().collect();
     for r in core::relative_refs(&text) {
         let (offset, length, count) = (nat(&r.offset), nat(&r.length), nat(&r.count) as u64);
-        let prefix = &chars[..offset.min(chars.len())];
-        let quoted: String = chars[offset..(offset + length).min(chars.len())]
-            .iter()
-            .collect();
-        let context = snippet(&chars, offset, length);
+        let start = offset.min(chars.len());
+        let end = start.saturating_add(length).min(chars.len());
+        let prefix = &chars[..start];
+        let quoted: String = chars[start..end].iter().collect();
+        let context = snippet(&chars, start, length);
         let mut push = |rule, status, confidence, target, actual| {
             out.push(Found {
                 rule,
@@ -177,6 +181,8 @@ fn item_refs(article: &Article, paragraph: &Paragraph, out: &mut Vec<Found>) {
                 _ => false,
             };
             if missing {
+                let start = offset.min(chars.len());
+                let end = start.saturating_add(length).min(chars.len());
                 out.push(Found {
                     rule: RULE,
                     status: "no-item",
@@ -186,10 +192,8 @@ fn item_refs(article: &Article, paragraph: &Paragraph, out: &mut Vec<Found>) {
                         Confidence::High
                     },
                     target: None,
-                    quoted: chars[offset..(offset + length).min(chars.len())]
-                        .iter()
-                        .collect(),
-                    context: snippet(&chars, offset, length),
+                    quoted: chars[start..end].iter().collect(),
+                    context: snippet(&chars, start, length),
                     actual: format!(
                         "{}/{}: {} items, item {} of them",
                         article.num,
@@ -368,5 +372,12 @@ mod tests {
                 "第九十八第二項".to_string()
             )]
         );
+    }
+
+    #[test]
+    fn snippet_clamps_saturating_bounds() {
+        let chars: Vec<char> = "前二項の規定".chars().collect();
+        assert_eq!(snippet(&chars, usize::MAX, usize::MAX), "前二項の規定");
+        assert!(snippet(&[], usize::MAX, usize::MAX).is_empty());
     }
 }

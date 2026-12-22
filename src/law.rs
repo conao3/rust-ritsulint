@@ -202,6 +202,22 @@ fn collect_toc(toc: Node, body: Option<Node>, out: &mut Vec<TocEntry>) {
     }
 }
 
+const MAX_XML_DEPTH: usize = 128;
+
+fn check_element_depth(root: Node) -> Result<(), String> {
+    let mut stack = vec![(root, 0usize)];
+    while let Some((node, depth)) = stack.pop() {
+        for child in node.children().filter(Node::is_element) {
+            let next = depth + 1;
+            if next > MAX_XML_DEPTH {
+                return Err("XML nesting is too deep".to_string());
+            }
+            stack.push((child, next));
+        }
+    }
+    Ok(())
+}
+
 impl Law {
     pub fn from_file(path: &Path) -> Result<Law, LawError> {
         let err = |message: String| LawError {
@@ -219,16 +235,20 @@ impl Law {
 
     pub fn from_xml(source: &str, revision_id: &str) -> Result<Law, String> {
         let doc = Document::parse(source).map_err(|e| e.to_string())?;
+        check_element_depth(doc.root())?;
         let law_id = revision_id
             .split('_')
             .next()
             .unwrap_or(revision_id)
             .to_string();
         let law = doc.descendants().find(|n| n.has_tag_name("Law"));
-        let body = law.and_then(|n| n.children().find(|n| n.has_tag_name("LawBody")));
-        let main = body.and_then(|n| n.children().find(|n| n.has_tag_name("MainProvision")));
+        let body = law
+            .and_then(|n| n.children().find(|n| n.has_tag_name("LawBody")))
+            .ok_or_else(|| "missing LawBody element".to_string())?;
+        let main = body.children().find(|n| n.has_tag_name("MainProvision"));
         let title = body
-            .and_then(|n| n.children().find(|n| n.has_tag_name("LawTitle")))
+            .children()
+            .find(|n| n.has_tag_name("LawTitle"))
             .map(text_of)
             .unwrap_or_default();
         let law_num = law
@@ -236,10 +256,10 @@ impl Law {
             .map(text_of)
             .unwrap_or_default();
         let mut toc = Vec::new();
-        if let Some(node) = body.and_then(|n| n.children().find(|n| n.has_tag_name("TOC"))) {
+        if let Some(node) = body.children().find(|n| n.has_tag_name("TOC")) {
             collect_toc(node, main, &mut toc);
         }
-        let full_text = body.map(text_of).unwrap_or_default();
+        let full_text = text_of(body);
         let mut articles = Vec::new();
         if let Some(main) = main {
             let mut nodes = Vec::new();
@@ -361,5 +381,34 @@ mod tests {
         assert_eq!(paragraph.prose, "本文条。項目。細目。深い細目。");
         assert_eq!(paragraph.items[0].sentence, "項目。");
         assert!(crate::relative_ref::check(&law).is_empty());
+    }
+
+    #[test]
+    fn rejects_xml_without_law_body() {
+        let err = Law::from_xml("<a/>", "999AC0000000001").unwrap_err();
+        assert!(err.contains("missing LawBody element"));
+        let err_no_body = Law::from_xml(
+            "<Law><LawNum>令和八年法律第一号</LawNum></Law>",
+            "999AC0000000001",
+        )
+        .unwrap_err();
+        assert!(err_no_body.contains("missing LawBody element"));
+    }
+
+    #[test]
+    fn rejects_deeply_nested_xml_without_stack_overflow() {
+        let handle = std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(|| {
+                let xml = format!(
+                    "<Law><LawBody>{}本文{}</LawBody></Law>",
+                    "<a>".repeat(20_000),
+                    "</a>".repeat(20_000)
+                );
+                let err = Law::from_xml(&xml, "999AC0000000001").unwrap_err();
+                assert_eq!(err, "XML nesting is too deep");
+            })
+            .expect("the worker thread starts");
+        handle.join().expect("the worker thread finishes");
     }
 }

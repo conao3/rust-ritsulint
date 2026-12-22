@@ -125,7 +125,10 @@ pub(crate) fn status_of(law: &Law, target: &Provision, quoted: &str) -> Status {
             None => return Status::NoParagraph,
         }
     };
-    let quoted = &quoted.replace('／', "");
+    let quoted = quoted.replace('／', "");
+    if quoted.is_empty() {
+        return Status::Absent;
+    }
     if text.contains(quoted.as_str()) {
         Status::Present
     } else if core::strip_parens(text).contains(quoted.as_str()) {
@@ -368,6 +371,27 @@ fn neighbors(law: &Law, index: usize) -> (&str, &str) {
     (prev, next)
 }
 
+fn next_clause_offset(text: &str, from: usize, quoted: &str) -> Option<(usize, usize)> {
+    let bracketed = format!("「{quoted}」");
+    let mut cursor = from;
+    while let Some(rel) = text[cursor..].find(&bracketed) {
+        let at = cursor + rel;
+        let after = at + bracketed.len();
+        if let Some(rest) = text.get(after..) {
+            if rest.starts_with("とあるのは") {
+                return Some((at, after + "とあるのは".len()));
+            }
+            if rest.starts_with("とあり") {
+                return Some((at, after + "とあり".len()));
+            }
+        }
+        cursor = at + '「'.len_utf8();
+    }
+    text[from..]
+        .find(&bracketed)
+        .map(|rel| (from + rel, from + rel + bracketed.len()))
+}
+
 fn check_article(
     law: &Law,
     index: usize,
@@ -393,6 +417,7 @@ fn check_article(
         };
         let first = out.len();
         let mut external_block = false;
+        let mut search_from = 0usize;
         let findings = core::analyze(
             &paragraph.text,
             &article.num,
@@ -402,6 +427,10 @@ fn check_article(
         );
         for f in findings {
             counts.clauses += 1;
+            let clause_at = next_clause_offset(&paragraph.text, search_from, &f.quoted);
+            if let Some((_, next_from)) = clause_at {
+                search_from = next_from;
+            }
             match f.kind.as_str() {
                 "refs" => {}
                 kind => {
@@ -422,10 +451,7 @@ fn check_article(
                     continue;
                 }
             }
-            let lead = paragraph
-                .text
-                .find(&format!("「{}」", f.quoted))
-                .map_or("", |at| &paragraph.text[..at]);
+            let lead = clause_at.map_or("", |(at, _)| &paragraph.text[..at]);
             external_block = external_block || lead_names_external(lead, &f.scope);
             let targets: Vec<Provision> = f
                 .targets
@@ -718,5 +744,36 @@ mod tests {
         let b = check(&Law::from_xml(&xml, "999AC0000000001_20270401_509AC0000000001").unwrap()).1;
         assert_eq!(a[0].id, b[0].id);
         assert_ne!(a[0].law_revision_id, b[0].law_revision_id);
+    }
+
+    #[test]
+    fn empty_quotation_does_not_match_provision_text() {
+        let body = article("1", &["<Sentence>期間は、三十日とする。</Sentence>"])
+            + &article(
+                "2",
+                &[
+                    "<Sentence>この場合において、第一条中「」とあるのは「十日」と、同条中「／」とあるのは「五日」と読み替える。</Sentence>",
+                ],
+            );
+        let (counts, warnings, _) = check(&law(&body));
+        assert_eq!(counts.matched, 0);
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings.iter().all(|w| w.status == "absent"));
+    }
+
+    #[test]
+    fn lead_offset_advances_past_earlier_identical_bracketed_words() {
+        let body = article("1", &["<Sentence>期間は、三十日とする。</Sentence>"])
+            + &article("2", &["<Sentence>期限は、六十日とする。</Sentence>"])
+            + &article(
+                "3",
+                &[
+                    "<Sentence>定義（「二十日」という。）を置き、第一条中「三十日」とあるのは「二十日」と読み替える。犯罪捜査規範第二条の規定を準用する。この場合において、第二条中「二十日」とあるのは「十日」と読み替える。</Sentence>",
+                ],
+            );
+        let (_, warnings, _) = check(&law(&body));
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].quoted, "二十日");
+        assert_eq!(warnings[0].confidence, Confidence::Low);
     }
 }

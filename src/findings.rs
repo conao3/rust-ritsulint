@@ -31,10 +31,21 @@ fn provision(article: &str, paragraph: u64) -> String {
     }
 }
 
-/// The Lean theorems that state, for each high-confidence `read-as-quote` warning of a law
+fn sanitize_comment(text: &str) -> String {
+    let mut out: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    while out.contains("/-") || out.contains("-/") {
+        out = out.replace("/-", "/ -").replace("-/", "- /");
+    }
+    out
+}
+
+/// The Lean certificates that state, for each high-confidence `read-as-quote` warning of a law
 /// whose quoted words are absent from a provision the law has, that the clause is vacuous on
 /// the text of that provision.
-pub fn theorems(law: &Law, warnings: &[Warning]) -> String {
+pub fn certificates(law: &Law, warnings: &[Warning]) -> String {
     let mut out = String::new();
     for w in warnings {
         if w.rule != read_as::RULE
@@ -44,6 +55,9 @@ pub fn theorems(law: &Law, warnings: &[Warning]) -> String {
             continue;
         }
         let quoted = w.quoted.replace('／', "");
+        if quoted.is_empty() {
+            continue;
+        }
         for (k, target) in w.targets.iter().enumerate() {
             let Some(article) = law.article(&target.article) else {
                 continue;
@@ -67,14 +81,14 @@ pub fn theorems(law: &Law, warnings: &[Warning]) -> String {
             let _ = write!(
                 out,
                 "\n/-- {} ({}), revision {}: the read-as clause in {} quotes words that {} does not\nhave.\n\n- quoted: {}\n- read as: {}\n- provision: {} -/\ntheorem finding_{}{} :\n    Clause.Vacuous\n      ⟨{},\n       {}⟩\n      {} :=\n  vacuous_of_absent _ _ (by decide +kernel)\n",
-                w.law_title,
-                w.law_id,
-                w.law_revision_id,
-                provision(&w.source.article, w.source.paragraph),
-                provision(&target.article, target.paragraph),
-                quoted,
-                w.replacement,
-                excerpt(text),
+                sanitize_comment(&w.law_title),
+                sanitize_comment(&w.law_id),
+                sanitize_comment(&w.law_revision_id),
+                sanitize_comment(&provision(&w.source.article, w.source.paragraph)),
+                sanitize_comment(&provision(&target.article, target.paragraph)),
+                sanitize_comment(&quoted),
+                sanitize_comment(&w.replacement),
+                sanitize_comment(&excerpt(text)),
                 w.id,
                 suffix,
                 points(&quoted),
@@ -95,14 +109,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn warning_with_absent_words_becomes_a_theorem_over_code_points() {
+    fn warning_with_absent_words_becomes_a_certificate_over_code_points() {
         let xml = "<Law><LawBody><LawTitle>テスト法</LawTitle><MainProvision><Article Num=\"1\"><Paragraph Num=\"1\"><ParagraphSentence>甲は、乙とする。ただし、丙を除く。</ParagraphSentence></Paragraph></Article><Article Num=\"2\"><Paragraph Num=\"1\"><ParagraphSentence>前条の規定は、丁について準用する。この場合において、第一条中「乙とする。但し」とあるのは「戊とする。ただし」と読み替えるものとする。</ParagraphSentence></Paragraph></Article></MainProvision></LawBody></Law>";
         let law = Law::from_xml(xml, "999AC0000000001_20260101_000000000000000")
             .expect("the fixture parses");
         let (_, warnings, _) = read_as::check(&law);
-        let text = theorems(&law, &warnings);
+        let text = certificates(&law, &warnings);
         assert_eq!(text.matches("theorem finding_").count(), 1);
         assert!(text.contains("⟨[20057, 12392, 12377, 12427, 12290, 20294, 12375],"));
         assert!(text.contains("vacuous_of_absent _ _ (by decide +kernel)"));
+    }
+
+    #[test]
+    fn comment_delimiters_and_control_characters_are_neutralized() {
+        let xml = "<Law><LawBody><LawTitle>テスト法 -/ #eval 1 /- 備考</LawTitle><MainProvision><Article Num=\"1\"><Paragraph Num=\"1\"><ParagraphSentence>甲は、乙//--//丙とする。</ParagraphSentence></Paragraph></Article><Article Num=\"2\"><Paragraph Num=\"1\"><ParagraphSentence>この場合において、第一条中「乙-/-丙」とあるのは「丁/-戊」と読み替えるものとする。</ParagraphSentence></Paragraph></Article></MainProvision></LawBody></Law>";
+        let mut law = Law::from_xml(xml, "999AC0000000001_20260101_000000000000000")
+            .expect("the fixture parses");
+        law.title.push('\u{0007}');
+        let (_, mut warnings, _) = read_as::check(&law);
+        warnings[0].law_title.push('\n');
+        let text = certificates(&law, &warnings);
+        assert_eq!(text.matches("/--").count(), 1);
+        assert_eq!(text.matches("/-").count(), 1);
+        assert_eq!(text.matches("-/").count(), 1);
+        assert!(!text.contains('\u{0007}'));
     }
 }

@@ -183,7 +183,7 @@ enum CorpusCommand {
         #[command(flatten)]
         options: CheckOptions,
     },
-    /// Write the Lean theorems for the high-confidence read-as warnings
+    /// Write the Lean certificates for the high-confidence read-as warnings
     WriteFindings {
         #[arg(long)]
         xml_dir: PathBuf,
@@ -358,7 +358,7 @@ fn run(cli: Cli) -> Result<u8, (u8, String)> {
         for file in &files {
             if let Ok(law) = Law::from_file(file) {
                 let (_, warnings, _) = read_as::check(&law);
-                print!("{}", findings::theorems(&law, &warnings));
+                print!("{}", findings::certificates(&law, &warnings));
             }
         }
         print!("{}", findings::FOOTER);
