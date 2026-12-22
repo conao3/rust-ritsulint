@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -72,7 +73,7 @@ pub struct Pending {
     paragraph: u64,
     scope: String,
     quoted: String,
-    abbreviations: HashMap<String, String>,
+    abbreviations: Rc<HashMap<String, String>>,
     group: usize,
 }
 
@@ -99,11 +100,13 @@ pub fn collect(law: &Law) -> Vec<Pending> {
             }
         }
     }
-    let abbreviations: HashMap<String, String> = abbreviations
-        .into_iter()
-        .filter(|(_, nums)| nums.len() == 1)
-        .filter_map(|(name, nums)| Some((name, nums.into_iter().next()?)))
-        .collect();
+    let abbreviations: Rc<HashMap<String, String>> = Rc::new(
+        abbreviations
+            .into_iter()
+            .filter(|(_, nums)| nums.len() == 1)
+            .filter_map(|(name, nums)| Some((name, nums.into_iter().next()?)))
+            .collect(),
+    );
     let mut out = Vec::new();
     let mut group = 0;
     for article in &law.articles {
@@ -134,7 +137,7 @@ pub fn collect(law: &Law) -> Vec<Pending> {
                         .map_or(0, |p| u64::try_from(core::kansuji(p.as_str())).unwrap_or(0)),
                     scope: whole.split("中「").next().unwrap_or("").to_string(),
                     quoted: m[5].to_string(),
-                    abbreviations: abbreviations.clone(),
+                    abbreviations: Rc::clone(&abbreviations),
                     name,
                     group,
                 });
@@ -219,10 +222,9 @@ pub fn check(
     let mut out: Vec<Warning> = Vec::new();
     let mut last: Option<(usize, String, String, Option<String>)> = None;
     for p in pending {
-        let here = (p.group, p.law_id.clone());
         let previous = last
             .as_ref()
-            .filter(|(g, l, _, _)| (*g, l.clone()) == here)
+            .filter(|(g, l, _, _)| *g == p.group && l == &p.law_id)
             .cloned();
         let (target_law, article) = if p.name == "同条" {
             match previous {

@@ -13,6 +13,7 @@ mod text;
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -86,22 +87,59 @@ struct Origins {
     origins: Vec<history::Origin>,
 }
 
+fn is_valid_calendar_date(s: &str) -> bool {
+    if s.len() != 8 || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let (Ok(year), Ok(month), Ok(day)) = (
+        s[0..4].parse::<u32>(),
+        s[4..6].parse::<u32>(),
+        s[6..8].parse::<u32>(),
+    ) else {
+        return false;
+    };
+    if year == 0 || !(1..=12).contains(&month) || day == 0 {
+        return false;
+    }
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => unreachable!(),
+    };
+    day <= max_day
+}
+
+/// Parses an e-Gov revision directory name `<law_id>_<YYYYMMDD>_<amendment_id>`.
+/// Returns `(law_id, date)` when all three fields are non-empty and `date` is a valid calendar
+/// date. When multiple revisions of the same law share an enforcement date, callers compare the
+/// full directory name lexicographically so `<amendment_id>` breaks ties deterministically (for
+/// example, a later amendment number or any amendment ID after `000000000000000` wins).
+fn parse_revision_name(name: &str) -> Option<(&str, &str)> {
+    let mut parts = name.splitn(3, '_');
+    let law_id = parts.next().filter(|s| !s.is_empty())?;
+    let date = parts.next().filter(|d| is_valid_calendar_date(d))?;
+    let _amendment = parts.next().filter(|s| !s.is_empty())?;
+    Some((law_id, date))
+}
+
 fn all_revisions(xml_dir: &Path, as_of: &str) -> Result<BTreeMap<String, Vec<PathBuf>>, String> {
-    let mut names: Vec<String> = Vec::new();
+    let mut keyed: Vec<(String, String, String)> = Vec::new();
     let entries = fs::read_dir(xml_dir).map_err(|e| format!("{}: {e}", xml_dir.display()))?;
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
-        names.push(entry.file_name().to_string_lossy().to_string());
+        if !entry.path().is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if let Some((law, date)) = parse_revision_name(&name)
+            && date <= as_of
+        {
+            keyed.push((law.to_string(), date.to_string(), name));
+        }
     }
-    let mut keyed: Vec<(String, String, String)> = names
-        .into_iter()
-        .filter_map(|name| {
-            let mut parts = name.split('_');
-            let (law, date) = (parts.next()?.to_string(), parts.next()?.to_string());
-            parts.next()?;
-            (date.as_str() <= as_of).then_some((law, date, name))
-        })
-        .collect();
     keyed.sort();
     let mut out: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     for (law, _, name) in keyed {
@@ -113,7 +151,7 @@ fn all_revisions(xml_dir: &Path, as_of: &str) -> Result<BTreeMap<String, Vec<Pat
 }
 
 fn valid_date(as_of: &str) -> Result<(), (u8, String)> {
-    if as_of.len() != 8 || !as_of.chars().all(|c| c.is_ascii_digit()) {
+    if !is_valid_calendar_date(as_of) {
         return Err((
             EXIT_USAGE,
             format!("--as-of takes a date as YYYYMMDD ({as_of} is not one)"),
@@ -220,23 +258,81 @@ fn revision_files(xml_dir: &Path, as_of: &str) -> Result<Vec<PathBuf>, String> {
     let entries = fs::read_dir(xml_dir).map_err(|e| format!("{}: {e}", xml_dir.display()))?;
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
+        if !entry.path().is_dir() {
+            continue;
+        }
         let name = entry.file_name().to_string_lossy().to_string();
-        let mut parts = name.split('_');
-        let (Some(law), Some(date), Some(_)) = (parts.next(), parts.next(), parts.next()) else {
+        let Some((law, date)) = parse_revision_name(&name) else {
             continue;
         };
         if date > as_of {
             continue;
         }
+        // Comparing full `<law_id>_<YYYYMMDD>_<amendment_id>` names orders first by date and then
+        // deterministically breaks same-day ties by `<amendment_id>`.
         let slot = latest.entry(law.to_string()).or_default();
         if *slot < name {
-            *slot = name.clone();
+            *slot = name;
         }
     }
     Ok(latest
         .into_values()
         .map(|rev| xml_dir.join(&rev).join(format!("{rev}.xml")))
         .collect())
+}
+
+const MAX_UNREADABLE_PREVIEW: usize = 5;
+
+fn warn_unreadable(unreadable: &[String]) {
+    if unreadable.is_empty() {
+        return;
+    }
+    eprintln!(
+        "ritsulint: warning: failed to read {} law XML file(s):",
+        unreadable.len()
+    );
+    for entry in unreadable.iter().take(MAX_UNREADABLE_PREVIEW) {
+        eprintln!("  {entry}");
+    }
+    if unreadable.len() > MAX_UNREADABLE_PREVIEW {
+        eprintln!(
+            "  ... and {} more",
+            unreadable.len() - MAX_UNREADABLE_PREVIEW
+        );
+    }
+}
+
+fn write_stdout(
+    f: impl FnOnce(&mut BufWriter<io::StdoutLock<'_>>) -> io::Result<()>,
+) -> Result<(), (u8, String)> {
+    let stdout = io::stdout();
+    let mut writer = BufWriter::new(stdout.lock());
+    if let Err(e) = f(&mut writer).and_then(|()| writer.flush()) {
+        if e.kind() == io::ErrorKind::BrokenPipe {
+            return Ok(());
+        }
+        return Err((EXIT_INPUT, format!("failed to write stdout: {e}")));
+    }
+    Ok(())
+}
+
+fn escape_table_cell(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '|' => out.push_str("\\|"),
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                out.push(' ');
+            }
+            '\n' => out.push(' '),
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 fn check_files(files: &[PathBuf], debug: bool, corpus: bool) -> Report {
@@ -289,15 +385,17 @@ fn check_files(files: &[PathBuf], debug: bool, corpus: bool) -> Report {
     report
 }
 
-fn print_report(report: &Report, output: Output) {
+fn write_report(report: &Report, output: Output, out: &mut impl Write) -> io::Result<()> {
     match output {
-        Output::Json => println!(
+        Output::Json => writeln!(
+            out,
             "{}",
             serde_json::to_string_pretty(report).expect("the report serializes")
-        ),
+        )?,
         Output::Text => {
             for w in &report.warnings {
-                println!(
+                writeln!(
+                    out,
                     "{}\t{}\t{}\t{}\t{}/{}\t{}\t{}\t{}",
                     w.id,
                     w.rule,
@@ -308,28 +406,37 @@ fn print_report(report: &Report, output: Output) {
                     w.scope,
                     w.quoted,
                     w.nearest
-                );
+                )?;
             }
         }
         Output::Table => {
-            println!("| Id | Status | Law | Source | Scope | Quoted | Nearest |");
-            println!("|---|---|---|---|---|---|---|");
+            writeln!(
+                out,
+                "| Id | Status | Law | Source | Scope | Quoted | Nearest |"
+            )?;
+            writeln!(out, "|---|---|---|---|---|---|---|")?;
             for w in &report.warnings {
-                println!(
+                writeln!(
+                    out,
                     "| {} | {} | {} ({}) | {}/{} | {} | {} | {} |",
-                    w.id,
-                    w.status,
-                    w.law_title,
-                    w.law_id,
-                    w.source.article,
+                    escape_table_cell(&w.id),
+                    escape_table_cell(&w.status),
+                    escape_table_cell(&w.law_title),
+                    escape_table_cell(&w.law_id),
+                    escape_table_cell(&w.source.article),
                     w.source.paragraph,
-                    w.scope,
-                    w.quoted,
-                    w.nearest
-                );
+                    escape_table_cell(&w.scope),
+                    escape_table_cell(&w.quoted),
+                    escape_table_cell(&w.nearest)
+                )?;
             }
         }
     }
+    Ok(())
+}
+
+fn print_report(report: &Report, output: Output) -> Result<(), (u8, String)> {
+    write_stdout(|out| write_report(report, output, out))
 }
 
 fn run(cli: Cli) -> Result<u8, (u8, String)> {
@@ -339,13 +446,23 @@ fn run(cli: Cli) -> Result<u8, (u8, String)> {
     {
         valid_date(as_of)?;
         let files = all_revisions(xml_dir, as_of).map_err(|e| (EXIT_INPUT, e))?;
-        let origins = Origins {
-            origins: history::origins(&files),
-        };
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&origins).expect("the origins serialize")
-        );
+        let (readable, unreadable, origins) = history::origins(&files);
+        if readable == 0 {
+            let detail = unreadable
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "no law XML found".to_string());
+            return Err((EXIT_INPUT, detail));
+        }
+        warn_unreadable(&unreadable);
+        let origins = Origins { origins };
+        write_stdout(|out| {
+            writeln!(
+                out,
+                "{}",
+                serde_json::to_string_pretty(&origins).expect("the origins serialize")
+            )
+        })?;
         return Ok(0);
     }
     if let Command::Corpus {
@@ -354,14 +471,28 @@ fn run(cli: Cli) -> Result<u8, (u8, String)> {
     {
         valid_date(as_of)?;
         let files = revision_files(xml_dir, as_of).map_err(|e| (EXIT_INPUT, e))?;
-        print!("{}", findings::HEADER);
+        let mut readable = 0u64;
+        let mut unreadable = Vec::new();
+        let mut body = String::new();
         for file in &files {
-            if let Ok(law) = Law::from_file(file) {
-                let (_, warnings, _) = read_as::check(&law);
-                print!("{}", findings::certificates(&law, &warnings));
+            match Law::from_file(file) {
+                Ok(law) => {
+                    readable += 1;
+                    let (_, warnings, _) = read_as::check(&law);
+                    body.push_str(&findings::certificates(&law, &warnings));
+                }
+                Err(e) => unreadable.push(e.to_string()),
             }
         }
-        print!("{}", findings::FOOTER);
+        if readable == 0 {
+            let detail = unreadable
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "no law XML found".to_string());
+            return Err((EXIT_INPUT, detail));
+        }
+        warn_unreadable(&unreadable);
+        write_stdout(|out| write!(out, "{}{}{}", findings::HEADER, body, findings::FOOTER))?;
         return Ok(0);
     }
     let corpus = matches!(cli.command, Command::Corpus { .. });
@@ -397,11 +528,14 @@ fn run(cli: Cli) -> Result<u8, (u8, String)> {
             .unwrap_or_else(|| "no law XML found".to_string());
         return Err((EXIT_INPUT, detail));
     }
+    if corpus {
+        warn_unreadable(&report.unreadable);
+    }
     report.warnings.retain(|w| options.includes(w));
     for w in &report.warnings {
         *report.rules.entry(w.rule.clone()).or_default() += 1;
     }
-    print_report(&report, cli.output);
+    print_report(&report, cli.output)?;
     Ok(if options.fail_on_warnings && !report.warnings.is_empty() {
         EXIT_FOUND
     } else {
@@ -461,10 +595,19 @@ mod tests {
     fn revision_files_picks_latest_on_or_before_as_of() {
         let dir = TempDir::new("revision-files");
         dir.add_revision_dir("100AC0000000001_20240101_000000000000000");
-        let expected_a = dir.add_revision_dir("100AC0000000001_20250401_507AC0000000001");
+        dir.add_revision_dir("100AC0000000001_20250401_507AC0000000001");
+        let expected_a = dir.add_revision_dir("100AC0000000001_20250401_507AC0000000002");
         dir.add_revision_dir("100AC0000000001_20270401_509AC0000000001");
         let expected_b = dir.add_revision_dir("200AC0000000002_20261117_000000000000000");
         fs::create_dir_all(dir.0.join("not-a-revision")).expect("ignored dir is created");
+        fs::create_dir_all(dir.0.join("a_b_c")).expect("malformed date dir is created");
+        fs::create_dir_all(dir.0.join("100AC0000000001_20261399_508AC0000000001"))
+            .expect("invalid calendar date dir is created");
+        fs::write(
+            dir.0.join("300AC0000000003_20250101_000000000000000"),
+            "not a directory",
+        )
+        .expect("plain file is created");
 
         let found = revision_files(&dir.0, "20261117").expect("revision_files succeeds");
         assert_eq!(found, vec![expected_a, expected_b]);
@@ -475,41 +618,145 @@ mod tests {
         let dir = TempDir::new("all-revisions");
         let a1 = dir.add_revision_dir("100AC0000000001_20240101_000000000000000");
         let a2 = dir.add_revision_dir("100AC0000000001_20250401_507AC0000000001");
+        let a3 = dir.add_revision_dir("100AC0000000001_20250401_507AC0000000002");
         dir.add_revision_dir("100AC0000000001_20270401_509AC0000000001");
         let b1 = dir.add_revision_dir("200AC0000000002_20261117_000000000000000");
+        fs::create_dir_all(dir.0.join("100AC0000000001_20260229_508AC0000000001"))
+            .expect("invalid leap day dir is created");
+        fs::write(
+            dir.0.join("200AC0000000002_20261118_508AC0000000001"),
+            "plain file",
+        )
+        .expect("plain file is created");
 
         let found = all_revisions(&dir.0, "20261117").expect("all_revisions succeeds");
         assert_eq!(
             found,
             BTreeMap::from([
-                ("100AC0000000001".to_string(), vec![a1, a2]),
+                ("100AC0000000001".to_string(), vec![a1, a2, a3]),
                 ("200AC0000000002".to_string(), vec![b1]),
             ])
         );
     }
 
     #[test]
-    fn valid_date_rejects_malformed_dates() {
+    fn valid_date_validates_calendar_dates() {
         assert!(valid_date("20261117").is_ok());
-        assert_eq!(valid_date("2026111").unwrap_err().0, EXIT_USAGE);
-        assert_eq!(valid_date("2026-11-17").unwrap_err().0, EXIT_USAGE);
-        assert_eq!(valid_date("").unwrap_err().0, EXIT_USAGE);
+        assert!(valid_date("20240229").is_ok());
+        assert!(valid_date("20000229").is_ok());
+        for bad in [
+            "2026111",
+            "2026-11-17",
+            "",
+            "20260229",
+            "19000229",
+            "20261301",
+            "20260010",
+            "20260431",
+            "00000000",
+        ] {
+            assert_eq!(valid_date(bad).unwrap_err().0, EXIT_USAGE, "date: {bad}");
+        }
     }
 
     #[test]
     fn run_returns_exit_input_for_empty_directory() {
         let dir = TempDir::new("empty-corpus");
-        let cli = Cli::try_parse_from([
-            "ritsulint",
-            "corpus",
-            "check-corpus",
-            "--xml-dir",
-            dir.0.to_str().expect("temp path is UTF-8"),
-            "--as-of",
-            "20261117",
-        ])
-        .expect("cli args parse");
-        assert_eq!(run(cli).unwrap_err().0, EXIT_INPUT);
+        let path_str = dir.0.to_str().expect("temp path is UTF-8");
+        for args in [
+            vec![
+                "ritsulint",
+                "corpus",
+                "check-corpus",
+                "--xml-dir",
+                path_str,
+                "--as-of",
+                "20261117",
+            ],
+            vec![
+                "ritsulint",
+                "corpus",
+                "write-findings",
+                "--xml-dir",
+                path_str,
+                "--as-of",
+                "20261117",
+            ],
+            vec![
+                "ritsulint",
+                "history",
+                "list-origins",
+                "--xml-dir",
+                path_str,
+                "--as-of",
+                "20261117",
+            ],
+        ] {
+            let cli = Cli::try_parse_from(args).expect("cli args parse");
+            assert_eq!(run(cli).unwrap_err().0, EXIT_INPUT);
+        }
+    }
+
+    #[test]
+    fn table_output_escapes_pipes_and_newlines() {
+        let report = Report {
+            laws: 1,
+            laws_without_articles: 0,
+            unreadable: Vec::new(),
+            counts: Counts::default(),
+            external_checked: 0,
+            external_matched: 0,
+            readings: reading::Counts::default(),
+            rules: BTreeMap::new(),
+            warnings: vec![Warning {
+                id: "id-1".to_string(),
+                rule: read_as::RULE.to_string(),
+                status: "absent".to_string(),
+                law_id: "100AC0000000001".to_string(),
+                law_revision_id: "100AC0000000001_20260101_000000000000000".to_string(),
+                law_title: "法|題名".to_string(),
+                source: read_as::Provision {
+                    article: "1".to_string(),
+                    paragraph: 1,
+                },
+                scope: "第一条\n第二項".to_string(),
+                targets: Vec::new(),
+                quoted: "甲|乙\r\n丙".to_string(),
+                replacement: "丁".to_string(),
+                nearest: "甲|戊".to_string(),
+                similarity: 0.0,
+                confidence: Confidence::High,
+                context: String::new(),
+                actual: String::new(),
+                target_law_id: String::new(),
+                target_law_title: String::new(),
+            }],
+            clauses: Vec::new(),
+            reading_groups: Vec::new(),
+        };
+        let mut buf = Vec::new();
+        write_report(&report, Output::Table, &mut buf).expect("table writes");
+        let rendered = String::from_utf8(buf).expect("UTF-8 table");
+        let lines: Vec<&str> = rendered.lines().collect();
+        assert_eq!(lines.len(), 3);
+        let unescaped_pipes = |line: &str| {
+            let mut count = 0usize;
+            let mut escaped = false;
+            for ch in line.chars() {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '|' {
+                    count += 1;
+                }
+            }
+            count
+        };
+        assert_eq!(unescaped_pipes(lines[0]), 8);
+        assert_eq!(unescaped_pipes(lines[2]), 8);
+        assert!(lines[2].contains("甲\\|乙 丙"));
+        assert!(lines[2].contains("第一条 第二項"));
     }
 
     #[test]

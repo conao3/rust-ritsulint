@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::Serialize;
 
@@ -32,41 +32,103 @@ struct Revision {
     clauses: Vec<Clause>,
 }
 
-fn read(file: &Path) -> Option<Revision> {
-    let law = Law::from_file(file).ok()?;
-    if law.articles.is_empty() {
-        return None;
+enum Slot {
+    Unread,
+    Empty,
+    Unreadable(String),
+    Counted,
+    Checked(Revision),
+}
+
+impl Slot {
+    fn revision(&self) -> Option<&Revision> {
+        match self {
+            Slot::Checked(rev) => Some(rev),
+            _ => None,
+        }
     }
-    let findings = check::law(&law);
-    Some(Revision {
-        id: law.revision_id,
-        warnings: findings.warnings,
-        clauses: findings.clauses,
-    })
+}
+
+fn ensure_checked(
+    idx: usize,
+    paths: &[PathBuf],
+    slots: &mut [Slot],
+    readable_files: &mut u64,
+    eval: &mut impl FnMut(&Law) -> check::LocalFindings,
+) -> bool {
+    let was_unread = matches!(slots[idx], Slot::Unread);
+    if matches!(slots[idx], Slot::Unread | Slot::Counted) {
+        match Law::from_file(&paths[idx]) {
+            Err(e) => slots[idx] = Slot::Unreadable(e.to_string()),
+            Ok(law) => {
+                if was_unread {
+                    *readable_files += 1;
+                }
+                if law.articles.is_empty() {
+                    slots[idx] = Slot::Empty;
+                } else {
+                    let findings = eval(&law);
+                    slots[idx] = Slot::Checked(Revision {
+                        id: law.revision_id,
+                        warnings: findings.warnings,
+                        clauses: findings.clauses,
+                    });
+                }
+            }
+        }
+    }
+    matches!(slots[idx], Slot::Checked(_))
+}
+
+fn ensure_counted(idx: usize, paths: &[PathBuf], slots: &mut [Slot], readable_files: &mut u64) {
+    if matches!(slots[idx], Slot::Unread) {
+        match Law::from_file(&paths[idx]) {
+            Err(e) => slots[idx] = Slot::Unreadable(e.to_string()),
+            Ok(law) => {
+                *readable_files += 1;
+                slots[idx] = if law.articles.is_empty() {
+                    Slot::Empty
+                } else {
+                    Slot::Counted
+                };
+            }
+        }
+    }
+}
+
+fn collect_unreadable(slots: &[Slot], out: &mut Vec<String>) {
+    for slot in slots {
+        if let Slot::Unreadable(msg) = slot {
+            out.push(msg.clone());
+        }
+    }
 }
 
 fn same_clause(w: &Warning, quoted: &str, replacement: &str) -> bool {
     w.quoted == quoted && w.replacement == replacement
 }
 
-fn before<'a>(previous: &'a Revision, current: &Warning) -> Option<&'a Warning> {
-    if let Some(same) = previous.warnings.iter().find(|w| w.id == current.id) {
-        return Some(same);
+fn before_index(previous: &Revision, current: &Warning) -> Option<usize> {
+    if let Some(i) = previous.warnings.iter().position(|w| w.id == current.id) {
+        return Some(i);
     }
     if current.rule != read_as::RULE {
         return None;
     }
-    let candidates: Vec<&Warning> = previous
+    let candidates: Vec<(usize, &Warning)> = previous
         .warnings
         .iter()
-        .filter(|w| w.rule == current.rule && same_clause(w, &current.quoted, &current.replacement))
+        .enumerate()
+        .filter(|(_, w)| {
+            w.rule == current.rule && same_clause(w, &current.quoted, &current.replacement)
+        })
         .collect();
     candidates
         .iter()
-        .find(|w| w.source == current.source && w.scope == current.scope)
-        .or_else(|| candidates.iter().find(|w| w.source == current.source))
+        .find(|(_, w)| w.source == current.source && w.scope == current.scope)
+        .or_else(|| candidates.iter().find(|(_, w)| w.source == current.source))
         .or_else(|| candidates.first())
-        .copied()
+        .map(|(i, _)| *i)
 }
 
 fn kind(previous: &Revision, first: &Warning) -> &'static str {
@@ -96,46 +158,119 @@ fn kind(previous: &Revision, first: &Warning) -> &'static str {
     }
 }
 
-/// For every law in `files` (revision files grouped by law, oldest first), the origin of each
-/// warning of its latest revision. The rules that need the whole corpus are not run.
-pub fn origins(files: &BTreeMap<String, Vec<PathBuf>>) -> Vec<Origin> {
+fn origins_with(
+    files: &BTreeMap<String, Vec<PathBuf>>,
+    mut eval: impl FnMut(&Law) -> check::LocalFindings,
+) -> (u64, Vec<String>, Vec<Origin>) {
+    let mut readable_files = 0u64;
+    let mut unreadable = Vec::new();
     let mut out = Vec::new();
     for (law_id, paths) in files {
-        let revisions: Vec<Revision> = paths.iter().filter_map(|p| read(p)).collect();
-        let Some(latest) = revisions.last() else {
+        let mut slots: Vec<Slot> = (0..paths.len()).map(|_| Slot::Unread).collect();
+        let mut latest_idx = None;
+        for idx in (0..paths.len()).rev() {
+            if ensure_checked(idx, paths, &mut slots, &mut readable_files, &mut eval) {
+                latest_idx = Some(idx);
+                break;
+            }
+        }
+        let Some(latest_idx) = latest_idx else {
+            collect_unreadable(&slots, &mut unreadable);
             continue;
         };
-        for warning in &latest.warnings {
-            let mut index = revisions.len() - 1;
-            let mut current = warning;
-            while index > 0 {
-                match before(&revisions[index - 1], current) {
-                    Some(w) => {
-                        current = w;
-                        index -= 1;
+        let warning_count = slots[latest_idx].revision().map_or(0, |r| r.warnings.len());
+        if warning_count == 0 {
+            for idx in 0..latest_idx {
+                ensure_counted(idx, paths, &mut slots, &mut readable_files);
+            }
+            collect_unreadable(&slots, &mut unreadable);
+            continue;
+        }
+        let mut pending = Vec::with_capacity(warning_count);
+        for w_idx in 0..warning_count {
+            let mut cur_slot = latest_idx;
+            let mut cur_w_idx = w_idx;
+            let mut prev_slot = None;
+            while cur_slot > 0 {
+                let mut found_prev = None;
+                for cand in (0..cur_slot).rev() {
+                    if ensure_checked(cand, paths, &mut slots, &mut readable_files, &mut eval) {
+                        found_prev = Some(cand);
+                        break;
                     }
-                    None => break,
+                }
+                let Some(cand) = found_prev else {
+                    prev_slot = None;
+                    break;
+                };
+                let matched = {
+                    let prev_rev = slots[cand].revision().expect("checked slot has revision");
+                    let cur_rev = slots[cur_slot]
+                        .revision()
+                        .expect("checked slot has revision");
+                    before_index(prev_rev, &cur_rev.warnings[cur_w_idx])
+                };
+                match matched {
+                    Some(next_w_idx) => {
+                        cur_slot = cand;
+                        cur_w_idx = next_w_idx;
+                    }
+                    None => {
+                        prev_slot = Some(cand);
+                        break;
+                    }
                 }
             }
-            let first = &revisions[index];
-            out.push(Origin {
-                id: warning.id.clone(),
-                rule: warning.rule.clone(),
-                law_id: law_id.clone(),
-                first_revision_id: first.id.clone(),
-                kind: if index > 0 {
-                    kind(&revisions[index - 1], current)
-                } else if first.id.ends_with("_000000000000000") {
-                    "enacted"
-                } else {
-                    "oldest"
+            let latest_rev = slots[latest_idx]
+                .revision()
+                .expect("latest slot has revision");
+            let first_rev = slots[cur_slot]
+                .revision()
+                .expect("origin slot has revision");
+            let warning = &latest_rev.warnings[w_idx];
+            let first_warning = &first_rev.warnings[cur_w_idx];
+            let origin_kind = match prev_slot {
+                Some(prev) => {
+                    let prev_rev = slots[prev].revision().expect("previous slot has revision");
+                    kind(prev_rev, first_warning)
                 }
-                .to_string(),
-                revisions: revisions.len(),
+                None if first_rev.id.ends_with("_000000000000000") => "enacted",
+                None => "oldest",
+            };
+            pending.push((
+                warning.id.clone(),
+                warning.rule.clone(),
+                first_rev.id.clone(),
+                origin_kind.to_string(),
+            ));
+        }
+        for idx in 0..latest_idx {
+            ensure_counted(idx, paths, &mut slots, &mut readable_files);
+        }
+        collect_unreadable(&slots, &mut unreadable);
+        let total_revisions = slots
+            .iter()
+            .filter(|s| matches!(s, Slot::Checked(_) | Slot::Counted))
+            .count();
+        for (id, rule, first_revision_id, kind) in pending {
+            out.push(Origin {
+                id,
+                rule,
+                law_id: law_id.clone(),
+                first_revision_id,
+                kind,
+                revisions: total_revisions,
             });
         }
     }
-    out
+    (readable_files, unreadable, out)
+}
+
+/// For every law in `files` (revision files grouped by law, oldest first), returns the number of
+/// readable XML files, unreadable error messages, and the origin of each warning of its latest
+/// revision. The rules that need the whole corpus are not run.
+pub fn origins(files: &BTreeMap<String, Vec<PathBuf>>) -> (u64, Vec<String>, Vec<Origin>) {
+    origins_with(files, check::law)
 }
 
 #[cfg(test)]
@@ -209,7 +344,7 @@ mod tests {
             &(article("1", &["<Sentence>期間は、三十日とする。</Sentence>"]) + &clause),
         );
         let files = BTreeMap::from([("999AC0000000001".to_string(), vec![p1, p2])]);
-        let found = origins(&files);
+        let found = origins(&files).2;
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].rule, read_as::RULE);
         assert_eq!(found[0].first_revision_id, rev2);
@@ -232,7 +367,7 @@ mod tests {
         let p1 = dir.write_revision(rev1, &target);
         let p2 = dir.write_revision(rev2, &(target + &clause));
         let files = BTreeMap::from([("999AC0000000002".to_string(), vec![p1, p2])]);
-        let found = origins(&files);
+        let found = origins(&files).2;
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].first_revision_id, rev2);
         assert_eq!(found[0].kind, "clause-new");
@@ -254,7 +389,7 @@ mod tests {
         );
         let latest = dir.write_revision(rev2, &(target + &clause));
         let files = BTreeMap::from([("999AC0000000001".to_string(), vec![earlier, latest])]);
-        let found = origins(&files);
+        let found = origins(&files).2;
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].rule, crate::reading::RULE);
         assert_eq!(found[0].first_revision_id, rev2);
@@ -291,11 +426,84 @@ mod tests {
                 ],
             ),
         ]);
-        let found = origins(&files);
+        let found = origins(&files).2;
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].first_revision_id, enacted_rev1);
         assert_eq!(found[0].kind, "enacted");
         assert_eq!(found[1].first_revision_id, oldest_rev1);
         assert_eq!(found[1].kind, "oldest");
+    }
+
+    #[test]
+    fn skips_older_rule_checks_when_latest_has_no_warnings() {
+        let dir = TempDir::new("lazy-clean");
+        let clean = article("1", &["<Sentence>期間は、三十日とする。</Sentence>"]);
+        let stale_clause = article(
+            "2",
+            &[
+                "<Sentence>この場合において、第一条中「二十日」とあるのは「十日」と読み替える。</Sentence>",
+            ],
+        );
+        let paths = vec![
+            dir.write_revision(
+                "999AC0000000005_20220101_000000000000000",
+                &(clean.clone() + &stale_clause),
+            ),
+            dir.write_revision(
+                "999AC0000000005_20230101_505AC0000000001",
+                &(clean.clone() + &stale_clause),
+            ),
+            dir.write_revision("999AC0000000005_20240101_506AC0000000001", &clean),
+        ];
+        let files = BTreeMap::from([("999AC0000000005".to_string(), paths)]);
+        let mut calls = 0usize;
+        let (readable, unreadable, found) = origins_with(&files, |law| {
+            calls += 1;
+            check::law(law)
+        });
+        assert_eq!(calls, 1);
+        assert_eq!(readable, 3);
+        assert!(unreadable.is_empty());
+        assert!(found.is_empty());
+    }
+
+    #[test]
+    fn stops_checking_older_revisions_once_origin_is_determined() {
+        let dir = TempDir::new("lazy-cutoff");
+        let ok_body = article("1", &["<Sentence>期間は、二十日とする。</Sentence>"])
+            + &article(
+                "2",
+                &[
+                    "<Sentence>この場合において、第一条中「二十日」とあるのは「十日」と読み替える。</Sentence>",
+                ],
+            );
+        let broken_body = article("1", &["<Sentence>期間は、三十日とする。</Sentence>"])
+            + &article(
+                "2",
+                &[
+                    "<Sentence>この場合において、第一条中「二十日」とあるのは「十日」と読み替える。</Sentence>",
+                ],
+            );
+        let rev4 = "999AC0000000006_20250101_507AC0000000001";
+        let paths = vec![
+            dir.write_revision("999AC0000000006_20220101_000000000000000", &ok_body),
+            dir.write_revision("999AC0000000006_20230101_505AC0000000001", &ok_body),
+            dir.write_revision("999AC0000000006_20240101_506AC0000000001", &ok_body),
+            dir.write_revision(rev4, &broken_body),
+            dir.write_revision("999AC0000000006_20260101_508AC0000000001", &broken_body),
+        ];
+        let files = BTreeMap::from([("999AC0000000006".to_string(), paths)]);
+        let mut calls = 0usize;
+        let (readable, unreadable, found) = origins_with(&files, |law| {
+            calls += 1;
+            check::law(law)
+        });
+        assert_eq!(calls, 3);
+        assert_eq!(readable, 5);
+        assert!(unreadable.is_empty());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].first_revision_id, rev4);
+        assert_eq!(found[0].kind, "target-changed");
+        assert_eq!(found[0].revisions, 5);
     }
 }
