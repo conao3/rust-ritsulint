@@ -291,4 +291,26 @@ mod tests {
         );
         assert_eq!(counts.finer_scope, 1);
     }
+
+    #[test]
+    fn long_provision_runs_within_two_mib_stack() {
+        let handle = std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(|| {
+                let first = format!("市長は、{}条例で定める。", "甲".repeat(50_000));
+                let second = format!(
+                    "第一条の規定（{}）は、準用する。この場合において、同条中「市長」とあるのは「町長」と、「条例」とあるのは「規則」と読み替えるものとする。",
+                    "乙".repeat(10_000)
+                );
+                let (counts, warnings, groups) = run(&first, &second);
+                assert_eq!(counts.several, 1);
+                assert_eq!(counts.independent, 1);
+                assert_eq!(counts.order_changes, 0);
+                assert_eq!(counts.independent_but_differs, 0);
+                assert!(warnings.is_empty());
+                assert!(groups.is_empty());
+            })
+            .expect("the worker thread starts");
+        handle.join().expect("the worker thread finishes");
+    }
 }

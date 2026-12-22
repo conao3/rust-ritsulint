@@ -73,6 +73,34 @@ def segs (cs : List (Clause α)) : Nat → List α → List (Seg α)
     | some c => .hit c :: segs cs (c.quoted.length - 1) t
     | none => .lit a :: segs cs 0 t
 
+def segsAux (cs : List (Clause α)) : Nat → List α → List (Seg α) → List (Seg α)
+  | _, [], acc => acc.reverse
+  | n + 1, _ :: t, acc => segsAux cs n t acc
+  | 0, a :: t, acc =>
+    match pick cs (a :: t) with
+    | some c => segsAux cs (c.quoted.length - 1) t (.hit c :: acc)
+    | none => segsAux cs 0 t (.lit a :: acc)
+
+/-- `segs` as it runs. -/
+def segsFast (cs : List (Clause α)) (n : Nat) (t : List α) : List (Seg α) :=
+  segsAux cs n t []
+
+theorem segsAux_eq (cs : List (Clause α)) (n : Nat) (t : List α) (acc : List (Seg α)) :
+    segsAux cs n t acc = acc.reverse ++ segs cs n t := by
+  induction t generalizing n acc with
+  | nil => simp [segsAux, segs]
+  | cons a t ih =>
+    cases n with
+    | succ n => simp [segsAux, segs, ih]
+    | zero =>
+      cases hp : pick cs (a :: t) with
+      | some c => simp [segsAux, segs, hp, ih]
+      | none => simp [segsAux, segs, hp, ih]
+
+@[csimp] theorem segs_eq_segsFast : @segs = @segsFast := by
+  funext α _ cs n t
+  simp [segsFast, segsAux_eq]
+
 /-- A piece as read: the replacement at the place of a clause. -/
 def Seg.read : Seg α → List α
   | .lit a => [a]
@@ -146,13 +174,41 @@ theorem cleanScan_eq (c : Clause α) (s : List (Seg α)) :
     | lit a => simp [cleanScan, ih, clean, Seg.before]
     | hit d => by_cases hd : d = c <;> simp [cleanScan, ih, clean, Seg.before, hd]
 
+def cleanStep (c : Clause α) (st : List α × Bool) : Seg α → List α × Bool
+  | .lit a => (a :: st.1, !starts c.quoted (a :: st.1) && st.2)
+  | .hit d =>
+    if d = c then (d.quoted ++ st.1, !c.quoted.isEmpty && st.2)
+    else (d.replacement ++ st.1, noStart c.quoted d.replacement st.1 && st.2)
+
+def cleanScanTR (c : Clause α) : List (Seg α) → List α × Bool → List α × Bool
+  | [], st => st
+  | x :: rs, st => cleanScanTR c rs (cleanStep c st x)
+
+theorem cleanScanTR_append (c : Clause α) (rs1 rs2 : List (Seg α)) (st : List α × Bool) :
+    cleanScanTR c (rs1 ++ rs2) st = cleanScanTR c rs2 (cleanScanTR c rs1 st) := by
+  induction rs1 generalizing st with
+  | nil => rfl
+  | cons x rs1 ih => exact ih (cleanStep c st x)
+
+theorem cleanScanTR_reverse (c : Clause α) (s : List (Seg α)) :
+    cleanScanTR c s.reverse ([], true) = cleanScan c s := by
+  induction s with
+  | nil => rfl
+  | cons x s ih =>
+    simp only [List.reverse_cons, cleanScanTR_append, ih, cleanScanTR]
+    cases h : cleanScan c s with
+    | mk u ok =>
+      cases x with
+      | lit a => simp [cleanScan, cleanStep, h]
+      | hit d => by_cases hd : d = c <;> simp [cleanScan, cleanStep, h, hd]
+
 /-- `clean` as it runs. -/
 def cleanFast (c : Clause α) (s : List (Seg α)) : Bool :=
-  (cleanScan c s).2
+  (cleanScanTR c s.reverse ([], true)).2
 
 @[csimp] theorem clean_eq_cleanFast : @clean = @cleanFast := by
   funext α _ c s
-  simp [cleanFast, cleanScan_eq]
+  simp [cleanFast, cleanScanTR_reverse, cleanScan_eq]
 
 /-- The clause `c`, written after the clauses `cs`, is independent of them on the text: the
 places of `cs` are the same with and without `c`, and the quoted words of `c` do not appear in

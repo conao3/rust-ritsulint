@@ -341,10 +341,13 @@ inductive Lead where
   | target (t : Target)
 deriving Repr, BEq
 
-def artKeys : List Tok → List String
-  | [] => []
-  | .art key :: rest => key :: artKeys rest
-  | _ :: rest => artKeys rest
+def artKeysAux : List Tok → List String → List String
+  | [], acc => acc.reverse
+  | .art key :: rest, acc => artKeysAux rest (key :: acc)
+  | _ :: rest, acc => artKeysAux rest acc
+
+def artKeys (toks : List Tok) : List String :=
+  artKeysAux toks []
 
 def firstArtTarget : List Tok → Option Target
   | .art key :: .para n :: _ => some ⟨key, n⟩
