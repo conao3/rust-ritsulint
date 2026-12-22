@@ -138,10 +138,10 @@ export type LawKind = "法律" | "政令・勅令" | "府省令・規則";
 
 export function lawKind(lawId: string): LawKind {
   const code = /^\d{3}([A-Z]+)/.exec(lawId)?.[1] ?? "";
-  if (code.startsWith("AC")) {
+  if (code === "CONSTITUTION" || code === "AC") {
     return "法律";
   }
-  if (code.startsWith("CO") || code.startsWith("IO")) {
+  if (code === "CO" || code === "IO") {
     return "政令・勅令";
   }
   return "府省令・規則";
@@ -164,20 +164,17 @@ export function provision(p: Provision): string {
 
 const eras: Record<string, string> = { "1": "明治", "2": "大正", "3": "昭和", "4": "平成", "5": "令和" };
 
-function amendment(id: string): string {
+export function amendment(id: string): string {
+  if (id === "321CONSTITUTION") {
+    return "日本国憲法";
+  }
   const m = /^(\d)(\d{2})([A-Z]+)(\d+)$/.exec(id);
   if (m === null) {
     return id;
   }
   const [, era, year, code, digits] = m;
-  const law = code?.startsWith("AC") || code?.startsWith("CO") || code?.startsWith("IO");
-  const kind = code?.startsWith("AC")
-    ? "法律"
-    : code?.startsWith("CO")
-      ? "政令"
-      : code?.startsWith("IO")
-        ? "勅令"
-        : "省令・規則";
+  const law = code === "AC" || code === "CO" || code === "IO";
+  const kind = code === "AC" ? "法律" : code === "CO" ? "政令" : code === "IO" ? "勅令" : "省令・規則";
   const number = Number(law ? digits : digits?.slice(-3));
   return `${eras[era ?? ""] ?? ""}${Number(year) === 1 ? "元" : Number(year)}年${kind}第${number}号`;
 }

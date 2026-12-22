@@ -17,7 +17,6 @@ import {
 
 import {
   type Confidence,
-  type LawKind,
   type Rule,
   type Warning,
   article,
@@ -35,9 +34,19 @@ import {
 } from "./data";
 import { type Piece, compare } from "./diff";
 import { Footer } from "./Footer";
+import {
+  actual,
+  bracket,
+  confidences,
+  decodeHashId,
+  defaultFilters,
+  kinds,
+  matchesQuery,
+  readFilters,
+  withHashConfidence,
+  writeFilters,
+} from "./format";
 
-const confidences: Confidence[] = ["high", "medium", "low"];
-const kinds: ("すべて" | LawKind)[] = ["すべて", "法律", "政令・勅令", "府省令・規則"];
 const order: Record<Confidence, number> = { high: 0, medium: 1, low: 2 };
 
 const badge: Record<Confidence, string> = {
@@ -89,26 +98,27 @@ function Emphasized({ text, part, only }: { text: string; part: string; only?: "
   );
 }
 
-function actual(text: string): string {
-  const items = /^(\S*)\/(\d+): (\d+) items(?:, item (\d+) of them)?$/.exec(text);
-  if (items !== null) {
-    const [, num, paragraph, count, position] = items;
-    const where = `${article(num ?? "")}第${paragraph}項は${count}号まで`;
-    return position === undefined ? where : `${where}。この参照は${position}番目の号にある`;
-  }
-  const paragraphs = /^(\S*): (\d+) paragraphs$/.exec(text);
-  if (paragraphs !== null) {
-    return `${article(paragraphs[1] ?? "")}は${paragraphs[2]}項まで`;
-  }
-  return text;
-}
-
 function ReadAs({ warning }: { warning: Warning }) {
   const diff = useMemo(() => compare(warning.Quoted, warning.Nearest), [warning]);
+  const targets = warning.Targets.map(provision).join("、");
   const target =
-    warning.TargetLawTitle === undefined
-      ? warning.Targets.map(provision).join("・")
-      : `${warning.TargetLawTitle} ${warning.Targets.map(provision).join("・")}`;
+    warning.TargetLawTitle === undefined ? (
+      targets
+    ) : warning.TargetLawId !== undefined && warning.TargetLawId !== "" ? (
+      <>
+        <Link
+          href={`https://laws.e-gov.go.jp/law/${warning.TargetLawId}`}
+          target="_blank"
+          rel="noreferrer"
+          className={`text-blue-800 underline decoration-blue-800/30 underline-offset-2 data-[hovered]:decoration-blue-800 dark:text-blue-300 ${focusRing}`}
+        >
+          {warning.TargetLawTitle}
+        </Link>{" "}
+        {targets}
+      </>
+    ) : (
+      `${warning.TargetLawTitle} ${targets}`
+    );
   return (
     <>
       <p className={lead}>
@@ -223,15 +233,6 @@ function Toc({ warning }: { warning: Warning }) {
       </dl>
     </>
   );
-}
-
-function bracket(text: string): string {
-  const open = /^(.) not closed$/.exec(text);
-  if (open !== null) {
-    return `「${open[1]}」が閉じていない`;
-  }
-  const close = /^(.) without (.)$/.exec(text);
-  return close === null ? text : `「${close[1]}」に対応する「${close[2]}」がない`;
 }
 
 function Words({ warning }: { warning: Warning }) {
@@ -378,44 +379,11 @@ function Card({ warning }: { warning: Warning }) {
   );
 }
 
-type Filters = { query: string; shown: Confidence[]; kind: string; rule: string };
-
-const defaultShown: Confidence[] = ["high", "medium"];
-
-/** The state of the controls as the query string writes it: `c`, `rule`, `kind` and `q`. */
-function readFilters(): Filters {
-  const params = new URLSearchParams(window.location.search);
-  const c = params.get("c");
-  const rule = params.get("rule") ?? "";
-  const kind = params.get("kind") ?? "";
-  return {
-    query: params.get("q") ?? "",
-    shown: c === null ? defaultShown : confidences.filter((x) => c.split(",").includes(x)),
-    kind: (kinds as string[]).includes(kind) ? kind : "すべて",
-    rule: (rules as string[]).includes(rule) ? rule : "すべて",
-  };
-}
-
-function writeFilters(filters: Filters): string {
-  const params = new URLSearchParams();
-  if (filters.shown.join(",") !== defaultShown.join(",")) {
-    params.set("c", filters.shown.join(","));
-  }
-  if (filters.rule !== "すべて") {
-    params.set("rule", filters.rule);
-  }
-  if (filters.kind !== "すべて") {
-    params.set("kind", filters.kind);
-  }
-  if (filters.query !== "") {
-    params.set("q", filters.query);
-  }
-  const text = params.toString();
-  return text === "" ? "" : `?${text}`;
-}
-
 export function App() {
-  const [filters, setFilters] = useState(readFilters);
+  const [filters, setFilters] = useState(() =>
+    withHashConfidence(readFilters(), window.location.hash, report.Warnings),
+  );
+  const [pendingScrollId, setPendingScrollId] = useState(() => decodeHashId(window.location.hash));
   const { query, kind, rule } = filters;
   const shown = useMemo(() => new Set<Key>(filters.shown), [filters.shown]);
   const setQuery = (value: string) => setFilters((f) => ({ ...f, query: value }));
@@ -432,16 +400,31 @@ export function App() {
   }, [filters]);
 
   useEffect(() => {
-    const id = decodeURIComponent(window.location.hash.slice(1));
-    if (id !== "") {
-      document.getElementById(id)?.scrollIntoView();
+    if (pendingScrollId === "") {
+      return;
     }
-  }, []);
+    document.getElementById(pendingScrollId)?.scrollIntoView();
+    setPendingScrollId("");
+  }, [pendingScrollId, filters.shown]);
 
   useEffect(() => {
-    const restore = () => setFilters(readFilters());
+    const restore = () => {
+      setFilters(withHashConfidence(readFilters(), window.location.hash, report.Warnings));
+      setPendingScrollId(decodeHashId(window.location.hash));
+    };
+    const onHashChange = () => {
+      const id = decodeHashId(window.location.hash);
+      setFilters((f) => withHashConfidence(f, window.location.hash, report.Warnings));
+      if (id !== "") {
+        setPendingScrollId(id);
+      }
+    };
     window.addEventListener("popstate", restore);
-    return () => window.removeEventListener("popstate", restore);
+    window.addEventListener("hashchange", onHashChange);
+    return () => {
+      window.removeEventListener("popstate", restore);
+      window.removeEventListener("hashchange", onHashChange);
+    };
   }, []);
 
   const counts = useMemo(() => {
@@ -459,7 +442,7 @@ export function App() {
         shown.has(w.Confidence) &&
         (rule === "すべて" || w.Rule === rule) &&
         (kind === "すべて" || lawKind(w.LawId) === kind) &&
-        (q === "" || w.LawTitle.includes(q) || w.Quoted.includes(q) || w.Id.startsWith(q)),
+        matchesQuery(w, q),
     ).sort(
       (a, b) =>
         order[a.Confidence] - order[b.Confidence] ||
@@ -663,11 +646,23 @@ export function App() {
         <p className="mt-6 text-base text-stone-700 dark:text-stone-300" aria-live="polite">
           {rows.length.toLocaleString()} 件、{laws.toLocaleString()} 法令
         </p>
-        <ol className="mt-3 space-y-3">
-          {rows.map((w) => (
-            <Card key={w.Id} warning={w} />
-          ))}
-        </ol>
+        {rows.length === 0 ? (
+          <div className="mt-3 rounded-lg border border-stone-200 bg-white p-6 text-center dark:border-stone-700 dark:bg-stone-800">
+            <p className="text-base text-stone-700 dark:text-stone-300">条件に合う警告がありません。</p>
+            <Button
+              onPress={() => setFilters(defaultFilters)}
+              className={`mt-3 inline-flex h-9 items-center rounded-md border border-stone-300 bg-stone-50 px-4 text-[15px] text-stone-800 data-[hovered]:bg-stone-100 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-100 dark:data-[hovered]:bg-stone-600 ${focusRing}`}
+            >
+              絞り込みをリセット
+            </Button>
+          </div>
+        ) : (
+          <ol className="mt-3 space-y-3">
+            {rows.map((w) => (
+              <Card key={w.Id} warning={w} />
+            ))}
+          </ol>
+        )}
 
         <p className="mt-8 text-sm leading-6 text-stone-500 dark:text-stone-400">
           法令のデータは e-Gov 法令検索の一括ダウンロードによります (基準日 {report.AsOf}
