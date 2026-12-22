@@ -1,6 +1,6 @@
 [package]
 name = "ritsulint"
-description = "A linter for Japanese statutes: finds quotations, references by position, numbers and tables of contents that no longer agree with the text of the law"
+description = "A linter for Japanese statutes: checks read-as quotations, positional references, numbering, tables of contents, brackets, spelling and defined terms in e-Gov law XML"
 version = "0.1.1"
 edition = "2024"
 license = "Apache-2.0"

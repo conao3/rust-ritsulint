@@ -154,7 +154,7 @@ It holds for all clauses and all texts. `swap_differs` proves that two clauses e
 - reading the XML into articles and paragraphs (`src/law.rs`);
 - splitting a paragraph into clauses and resolving the words before `中` to a provision (`Core.lean`, checked on given provisions in `Test.lean`);
 - that a provision is one text: clauses for an item or a proviso are read on the whole paragraph, and provisions where the same words are read as two things (51) are left out;
-- whether the quoted words of a clause stand in a provision (`read-as-quote`), which `src/read_as.rs` decides by comparing strings, and the other 11 rules, which are scans in Rust;
+- whether the quoted words of a clause stand in a provision (`read-as-quote`), which `src/read_as.rs` decides by comparing strings, whether two clauses run into each other across left and right readings (`read-as-overlap`), which `src/reading.rs` decides from `Api.readAs`, and the remaining 11 rules, which are scans in Rust;
 - leanfran, which compiles the Lean definitions to Rust;
 - the confidence of a warning, which is a heuristic.
 
@@ -180,15 +180,14 @@ nix develop --command make corpus-check CORPUS=path/to/xml AS_OF=20261117
 nix develop --command make site-data CORPUS=path/to/xml AS_OF=20261117
 nix develop --command make site-origins REVISIONS=path/to/revisions AS_OF=20261117
 nix develop --command make site-check
-nix develop --command make site-deploy
+gh workflow run deploy.yml -R conao3/rust-ritsulint --ref master
 ```
 
-`make site-data` writes `site/data/warnings.json`, `make site-origins` writes `site/data/origins.json`, and `make site-deploy` needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+`make site-data` writes `site/data/warnings.json` and `make site-origins` writes `site/data/origins.json`. Dispatching `deploy.yml` checks `site/` on `master` and updates the `deploy` branch that Cloudflare Workers Builds serves. For a direct local deploy, run `nix develop --command make site-deploy` with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 
 ## Release
 
-Once crates.io Trusted Publishing is configured for `release.yml`, maintainers can
-publish a patch release from `master` with GitHub CLI.
+Maintainers can publish a patch release from `master` with GitHub CLI using crates.io Trusted Publishing.
 
 ```sh
 gh workflow run release.yml --repo conao3/rust-ritsulint --ref master -f version_bump=patch

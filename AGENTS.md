@@ -31,8 +31,8 @@
 - `nix build`: the package `nix run` starts.
 - `nix develop --command make corpus-check CORPUS=<dir> AS_OF=<YYYYMMDD>`: the full corpus. Run it after changing `Core.lean` or `read_as.rs`. The corpus is the unpacked e-Gov bulk download and is not in the repository.
 
-- `nix develop --command make site-check`: format, lint, type check and build of `site/`.
-- `nix develop --command make site-data CORPUS=<dir> AS_OF=<YYYYMMDD>` then `make site-deploy`: refresh the warnings and publish the site.
+- `nix develop --command make site-check`: format, lint, type check, unit tests and build of `site/`.
+- `nix develop --command make site-data CORPUS=<dir> AS_OF=<YYYYMMDD>` and `nix develop --command make site-origins REVISIONS=<dir> AS_OF=<YYYYMMDD>`: refresh `site/data/warnings.json` and `site/data/origins.json`. Publish from `master` with `gh workflow run deploy.yml -R conao3/rust-ritsulint --ref master` (updates the `deploy` branch for Cloudflare Workers Builds), or directly from a local checkout with `nix develop --command make site-deploy`.
 
 ## Conventions
 
