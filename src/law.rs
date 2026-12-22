@@ -411,4 +411,14 @@ mod tests {
             .expect("the worker thread starts");
         handle.join().expect("the worker thread finishes");
     }
+
+    #[test]
+    fn strips_ruby_rt_collects_nested_toc_and_ignores_amend_articles() {
+        let xml = "<Law><LawBody><LawTitle>テスト法</LawTitle><TOC><TOCChapter Num=\"1\"><ChapterTitle>第一章</ChapterTitle><TOCSection Num=\"1\"><SectionTitle>第一節</SectionTitle><ArticleRange>（第一条―第二条）</ArticleRange></TOCSection></TOCChapter></TOC><MainProvision><Article Num=\"1\"><Paragraph Num=\"1\"><ParagraphSentence><Sentence><Ruby>瑕疵<Rt>かし</Rt></Ruby>を修補する。</Sentence></ParagraphSentence></Paragraph></Article><Article Num=\"2\"><Paragraph Num=\"1\"><ParagraphSentence><Sentence>本文</Sentence></ParagraphSentence><AmendProvision><NewProvision><Article Num=\"99\"><Paragraph Num=\"1\"><ParagraphSentence><Sentence>新設</Sentence></ParagraphSentence></Paragraph></Article></NewProvision></AmendProvision></Paragraph></Article></MainProvision></LawBody></Law>";
+        let p = Law::from_xml(xml, "999AC0000000020_20260101_000000000000000").unwrap();
+        assert_eq!(p.articles.len(), 2);
+        assert!(p.article("99").is_none());
+        assert_eq!(p.article("1").unwrap().text, "瑕疵を修補する。");
+        assert!(p.toc.iter().any(|e| e.label == "第一節"));
+    }
 }

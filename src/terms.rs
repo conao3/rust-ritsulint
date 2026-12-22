@@ -315,6 +315,26 @@ mod tests {
     }
 
     #[test]
+    fn suppl_use_wider_definition_and_numeral_diff_do_not_false_positive() {
+        let xml = "<Law><LawBody><LawTitle>テスト法</LawTitle><MainProvision><Article Num=\"1\"><Paragraph Num=\"1\"><ParagraphSentence>認定（以下「特別認定」という。）を行う。</ParagraphSentence></Paragraph></Article></MainProvision><SupplProvision><Article Num=\"1\"><Paragraph Num=\"1\"><ParagraphSentence>特別認定は従前の例による。</ParagraphSentence></Paragraph></Article></SupplProvision></LawBody></Law>";
+        assert!(
+            check(&Law::from_xml(xml, "999AC0000000010_20260101_000000000000000").unwrap())
+                .is_empty()
+        );
+        let wider = [
+            "事業者（以下「特定事業者」という。）は帳簿を備える。",
+            "事業者（以下この条において「特定事業者」という。）は報告する。",
+            "特定事業者は届出を行う。",
+        ];
+        assert!(!found(&wider).iter().any(|(r, _)| r == "definition-scope"));
+        let num = [
+            "施設（以下「第一種特定施設」という。）は第一種特定施設の届出をし第一種特定施設を管理する。",
+            "第二種特定施設を設置する。",
+        ];
+        assert!(!found(&num).iter().any(|(r, _)| r == "near-term"));
+    }
+
+    #[test]
     fn word_that_leaves_out_a_character_of_a_defined_term_is_reported() {
         let articles = [
             "認定（以下「限度額適用認定」という。）を受けた者は、限度額適用認定証の交付を受ける。",

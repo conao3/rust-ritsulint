@@ -1,4 +1,7 @@
-use std::process::{Command, Output};
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Value, json};
 
@@ -79,4 +82,171 @@ fn invalid_filters_are_usage_errors() {
         assert!(output.stdout.is_empty());
         assert!(String::from_utf8_lossy(&output.stderr).contains(filter[1]));
     }
+}
+
+struct TempCorpus(PathBuf);
+impl TempCorpus {
+    fn new(name: &str) -> Self {
+        static C: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "ritsulint-cli-{name}-{}-{}",
+            std::process::id(),
+            C.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+    fn write_rev(&self, rev: &str, xml: &str) {
+        let sub = self.0.join(rev);
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join(format!("{rev}.xml")), xml).unwrap();
+    }
+    fn s(&self) -> &str {
+        self.0.to_str().unwrap()
+    }
+}
+impl Drop for TempCorpus {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn corpus_and_history_and_error_paths_work_end_to_end() {
+    let c = TempCorpus::new("corpus");
+    c.write_rev("100AC0000000001_20250101_000000000000000", "<Law><LawNum>令和七年法律第一号</LawNum><LawBody><LawTitle>基準法</LawTitle><MainProvision><Article Num=\"1\"><Paragraph Num=\"1\"><ParagraphSentence><Sentence>期間は、三十日とする。</Sentence></ParagraphSentence></Paragraph></Article></MainProvision></LawBody></Law>");
+    c.write_rev("100AC0000000001_20280101_510AC0000000001", "<Law><LawNum>令和七年法律第一号</LawNum><LawBody><LawTitle>基準法</LawTitle><MainProvision><Article Num=\"1\"><Paragraph Num=\"1\"><ParagraphSentence><Sentence>期間は、二十日とする。</Sentence></ParagraphSentence></Paragraph></Article></MainProvision></LawBody></Law>");
+    c.write_rev("200AC0000000002_20260101_000000000000000", "<Law><LawNum>令和八年法律第二号</LawNum><LawBody><LawTitle>手続法</LawTitle><MainProvision><Article Num=\"1\"><Paragraph Num=\"1\"><ParagraphSentence><Sentence>基準法第一条中「二十日」とあるのは「十日」と読み替える。</Sentence></ParagraphSentence></Paragraph></Article><Article Num=\"2\"><Paragraph Num=\"1\"><ParagraphSentence><Sentence>この場合において、第一条中「三十日」とあるのは「五日」と読み替える。</Sentence></ParagraphSentence></Paragraph></Article></MainProvision></LawBody></Law>");
+    c.write_rev("300AC0000000003_20260101_000000000000000", "<Law><broken");
+
+    let out = Command::new(env!("CARGO_BIN_EXE_ritsulint"))
+        .args([
+            "corpus",
+            "check-corpus",
+            "--xml-dir",
+            c.s(),
+            "--as-of",
+            "20261117",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("failed to read 1 law XML"));
+    let rep = report(&out);
+    assert_eq!(rep["Laws"], 2);
+    assert_eq!(rep["Unreadable"].as_array().unwrap().len(), 1);
+    assert!(
+        rep["Warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["Rule"] == "read-as-quote-external")
+    );
+
+    let wf = Command::new(env!("CARGO_BIN_EXE_ritsulint"))
+        .args([
+            "corpus",
+            "write-findings",
+            "--xml-dir",
+            c.s(),
+            "--as-of",
+            "20261117",
+        ])
+        .output()
+        .unwrap();
+    assert!(wf.status.success());
+    assert!(String::from_utf8_lossy(&wf.stdout).contains("theorem finding_"));
+
+    let empty = TempCorpus::new("empty");
+    let e_wf = Command::new(env!("CARGO_BIN_EXE_ritsulint"))
+        .args([
+            "corpus",
+            "write-findings",
+            "--xml-dir",
+            empty.s(),
+            "--as-of",
+            "20261117",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(e_wf.status.code(), Some(254));
+    assert!(e_wf.stdout.is_empty());
+
+    let h = TempCorpus::new("hist");
+    h.write_rev("100AC0000000001_20240101_000000000000000", "<Law><LawBody><LawTitle>テスト法</LawTitle><MainProvision><Article Num=\"1\"><Paragraph Num=\"1\"><ParagraphSentence><Sentence>期間は、二十日とする。変更の登録の日から起算する。</Sentence></ParagraphSentence></Paragraph></Article><Article Num=\"2\"><Paragraph Num=\"1\"><ParagraphSentence><Sentence>この場合において、第一条中「二十日」とあるのは「十日」と読み替える。</Sentence></ParagraphSentence></Paragraph></Article></MainProvision></LawBody></Law>");
+    h.write_rev("100AC0000000001_20250101_507AC0000000001", "<Law><broken");
+    h.write_rev("100AC0000000001_20260101_508AC0000000001", "<Law><LawBody><LawTitle>テスト法</LawTitle><MainProvision><Article Num=\"1\"><Paragraph Num=\"1\"><ParagraphSentence><Sentence>期間は、三十日とする。変更の登録の日から起算する。</Sentence></ParagraphSentence></Paragraph></Article><Article Num=\"2\"><Paragraph Num=\"1\"><ParagraphSentence><Sentence>この場合において、第一条中「二十日」とあるのは「十日」と読み替える。</Sentence></ParagraphSentence></Paragraph></Article><Article Num=\"3\"><Paragraph Num=\"1\"><ParagraphSentence><Sentence>この場合において、第一条中「変更の登録」とあるのは「指定の変更」と、「登録の日」とあるのは「指定の日」と読み替える。</Sentence></ParagraphSentence></Paragraph></Article></MainProvision></LawBody></Law>");
+    let ho = Command::new(env!("CARGO_BIN_EXE_ritsulint"))
+        .args([
+            "history",
+            "list-origins",
+            "--xml-dir",
+            h.s(),
+            "--as-of",
+            "20261117",
+        ])
+        .output()
+        .unwrap();
+    assert!(ho.status.success());
+    assert!(String::from_utf8_lossy(&ho.stderr).contains("failed to read 1 law XML"));
+    let hj: Value = serde_json::from_slice(&ho.stdout).unwrap();
+    let arr = hj["Origins"].as_array().unwrap();
+    assert!(arr.iter().any(|o| o["Kind"] == "target-changed"));
+    assert!(arr.iter().any(|o| o["Kind"] == "introduced"));
+
+    let e_ho = Command::new(env!("CARGO_BIN_EXE_ritsulint"))
+        .args([
+            "history",
+            "list-origins",
+            "--xml-dir",
+            empty.s(),
+            "--as-of",
+            "20261117",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(e_ho.status.code(), Some(254));
+    assert!(e_ho.stdout.is_empty());
+
+    let broken_law = empty.0.join("broken.xml");
+    fs::write(&broken_law, "<Law><broken").unwrap();
+    let non_law = empty.0.join("a.xml");
+    fs::write(&non_law, "<a/>").unwrap();
+    for bad in [empty.0.join("missing.xml"), broken_law, non_law] {
+        let bo = Command::new(env!("CARGO_BIN_EXE_ritsulint"))
+            .args(["law", "check-law", "--xml-file", bad.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert_eq!(bo.status.code(), Some(254));
+    }
+    let bdate = Command::new(env!("CARGO_BIN_EXE_ritsulint"))
+        .args([
+            "corpus",
+            "check-corpus",
+            "--xml-dir",
+            empty.s(),
+            "--as-of",
+            "20260229",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(bdate.status.code(), Some(252));
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ritsulint"))
+        .args([
+            "law",
+            "check-law",
+            "--xml-file",
+            FIXTURE,
+            "--output",
+            "table",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let closed = child.wait_with_output().unwrap();
+    assert_eq!(closed.status.code(), Some(0));
+    assert!(!String::from_utf8_lossy(&closed.stderr).contains("panicked"));
 }

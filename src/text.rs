@@ -294,6 +294,47 @@ mod tests {
     }
 
     #[test]
+    fn closing_brackets_and_read_as_paragraphs_are_handled() {
+        let cp: [&[&str]; 1] = [&["事業者は、届け出なければならない。）"]];
+        assert_eq!(found(&cp)[0].0, "brackets");
+        let cq: [&[&str]; 1] = [&["事業者は、届け出なければならない。」"]];
+        assert_eq!(found(&cq)[0].0, "brackets");
+        let ra: [&[&str]; 1] =
+            [&["この場合において、（第一条中「甲」とあるのは「乙」と読み替える。"]];
+        assert!(found(&ra).is_empty());
+    }
+
+    #[test]
+    fn referenced_term_covers_relative_articles_exclusions_and_low_confidence_stem() {
+        let prev_a: [&[&str]; 2] = [
+            &["帳簿を備える。", "書類を保存する。"],
+            &["前条第二項に規定する特定個人情報ファイルを提出する。"],
+        ];
+        assert_eq!(found(&prev_a)[0].0, "referenced-term");
+        let next_a: [&[&str]; 2] = [
+            &["次条第一項に規定する特定個人情報ファイルを提出する。"],
+            &["書類を保存する。"],
+        ];
+        assert_eq!(found(&next_a)[0].0, "referenced-term");
+        let same_a: [&[&str]; 2] = [
+            &["帳簿を備える。", "書類を保存する。"],
+            &["第一条第一項の規定により、同条第二項に規定する特定個人情報ファイルを提出する。"],
+        ];
+        assert_eq!(found(&same_a)[0].0, "referenced-term");
+        let short_gen: [&[&str]; 1] = [&[
+            "書類を保存する。",
+            "前項に規定する届出書及び前項に規定する必要な事項を記載する。",
+        ]];
+        assert!(found(&short_gen).is_empty());
+        let stem_w = check(&law(&[&[
+            "特定個人情報を保護する。",
+            "前項に規定する特定施設設置届出を行う。",
+        ]]));
+        assert_eq!(stem_w.len(), 1);
+        assert_eq!(stem_w[0].confidence, Confidence::Low);
+    }
+
+    #[test]
     fn parenthesis_that_is_not_closed_is_reported() {
         let articles: [&[&str]; 1] =
             [&["事業者（外国法人を除く。以下同じ。は、届け出なければならない。"]];
