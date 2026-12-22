@@ -1,4 +1,6 @@
-use clap::ValueEnum;
+use std::fmt;
+
+use clap::{ValueEnum, builder::PossibleValue};
 use leanfran::Nat;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -6,7 +8,102 @@ use sha2::{Digest, Sha256};
 use crate::generated::ritsulint_api as core;
 use crate::law::{Article, Law};
 
-pub const RULE: &str = "read-as-quote";
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq, Hash)]
+#[serde(rename_all = "kebab-case")]
+pub enum Rule {
+    ReadAsQuote,
+    ReadAsQuoteExternal,
+    ReadAsOverlap,
+    RelativeRef,
+    MissingUnit,
+    Numbering,
+    TocRange,
+    ReferencedTerm,
+    Brackets,
+    Spelling,
+    UnusedDefinition,
+    NearTerm,
+    DefinitionScope,
+}
+
+impl Rule {
+    pub const ALL: [Self; 13] = [
+        Self::ReadAsQuote,
+        Self::ReadAsQuoteExternal,
+        Self::ReadAsOverlap,
+        Self::RelativeRef,
+        Self::MissingUnit,
+        Self::Numbering,
+        Self::TocRange,
+        Self::ReferencedTerm,
+        Self::Brackets,
+        Self::Spelling,
+        Self::UnusedDefinition,
+        Self::NearTerm,
+        Self::DefinitionScope,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ReadAsQuote => "read-as-quote",
+            Self::ReadAsQuoteExternal => "read-as-quote-external",
+            Self::ReadAsOverlap => "read-as-overlap",
+            Self::RelativeRef => "relative-ref",
+            Self::MissingUnit => "missing-unit",
+            Self::Numbering => "numbering",
+            Self::TocRange => "toc-range",
+            Self::ReferencedTerm => "referenced-term",
+            Self::Brackets => "brackets",
+            Self::Spelling => "spelling",
+            Self::UnusedDefinition => "unused-definition",
+            Self::NearTerm => "near-term",
+            Self::DefinitionScope => "definition-scope",
+        }
+    }
+}
+
+const _: () = {
+    let mut seen = [false; Rule::ALL.len()];
+    let mut i = 0;
+    while i < Rule::ALL.len() {
+        let idx = match Rule::ALL[i] {
+            Rule::ReadAsQuote => 0,
+            Rule::ReadAsQuoteExternal => 1,
+            Rule::ReadAsOverlap => 2,
+            Rule::RelativeRef => 3,
+            Rule::MissingUnit => 4,
+            Rule::Numbering => 5,
+            Rule::TocRange => 6,
+            Rule::ReferencedTerm => 7,
+            Rule::Brackets => 8,
+            Rule::Spelling => 9,
+            Rule::UnusedDefinition => 10,
+            Rule::NearTerm => 11,
+            Rule::DefinitionScope => 12,
+        };
+        assert!(!seen[idx]);
+        seen[idx] = true;
+        i += 1;
+    }
+};
+
+impl fmt::Display for Rule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl ValueEnum for Rule {
+    fn value_variants<'a>() -> &'a [Self] {
+        &Self::ALL
+    }
+
+    fn to_possible_value(&self) -> Option<PossibleValue> {
+        Some(PossibleValue::new(self.as_str()))
+    }
+}
+
+pub const RULE: Rule = Rule::ReadAsQuote;
 
 #[derive(Debug, Serialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "PascalCase")]
@@ -23,12 +120,93 @@ pub enum Confidence {
     High,
 }
 
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "kebab-case")]
+pub enum Status {
+    Present,
+    #[serde(rename = "present")]
+    PresentWithoutParentheses,
+    OtherParagraph,
+    Absent,
+    NoParagraph,
+    NoArticle,
+    Direction,
+    MissingUnit,
+    NoItem,
+    DuplicateParagraph,
+    DuplicateItem,
+    ItemGap,
+    TocMalformed,
+    TocRange,
+    Unpaired,
+    TermAbsent,
+    MixedKana,
+    NearTerm,
+    UnusedDefinition,
+    DefinitionScope,
+}
+
+impl Status {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Present | Self::PresentWithoutParentheses => "present",
+            Self::OtherParagraph => "other-paragraph",
+            Self::Absent => "absent",
+            Self::NoParagraph => "no-paragraph",
+            Self::NoArticle => "no-article",
+            Self::Direction => "direction",
+            Self::MissingUnit => "missing-unit",
+            Self::NoItem => "no-item",
+            Self::DuplicateParagraph => "duplicate-paragraph",
+            Self::DuplicateItem => "duplicate-item",
+            Self::ItemGap => "item-gap",
+            Self::TocMalformed => "toc-malformed",
+            Self::TocRange => "toc-range",
+            Self::Unpaired => "unpaired",
+            Self::TermAbsent => "term-absent",
+            Self::MixedKana => "mixed-kana",
+            Self::NearTerm => "near-term",
+            Self::UnusedDefinition => "unused-definition",
+            Self::DefinitionScope => "definition-scope",
+        }
+    }
+
+    pub(crate) const fn clause_result(self) -> ClauseResult {
+        match self {
+            Self::Present | Self::PresentWithoutParentheses => ClauseResult::Present,
+            Self::OtherParagraph => ClauseResult::OtherParagraph,
+            Self::Absent => ClauseResult::Absent,
+            Self::NoParagraph => ClauseResult::NoParagraph,
+            Self::NoArticle => ClauseResult::NoArticle,
+            _ => ClauseResult::Unsupported,
+        }
+    }
+}
+
+impl fmt::Display for Status {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClauseResult {
+    Present,
+    OtherParagraph,
+    Absent,
+    NoParagraph,
+    NoArticle,
+    External,
+    Unsupported,
+}
+
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "PascalCase")]
 pub struct Warning {
     pub id: String,
-    pub rule: String,
-    pub status: String,
+    pub rule: Rule,
+    pub status: Status,
     pub law_id: String,
     pub law_revision_id: String,
     pub law_title: String,
@@ -62,7 +240,7 @@ pub struct Clause {
     pub targets: Vec<Provision>,
     pub quoted: String,
     pub replacement: String,
-    pub result: String,
+    pub result: ClauseResult,
 }
 
 #[derive(Debug, Default, Serialize, Clone)]
@@ -88,28 +266,6 @@ impl Counts {
         self.unsupported += other.unsupported;
         self.table_paragraphs += other.table_paragraphs;
         self.warnings += other.warnings;
-    }
-}
-
-#[derive(PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
-pub(crate) enum Status {
-    Present,
-    PresentWithoutParentheses,
-    OtherParagraph,
-    Absent,
-    NoParagraph,
-    NoArticle,
-}
-
-impl Status {
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Status::Present | Status::PresentWithoutParentheses => "present",
-            Status::OtherParagraph => "other-paragraph",
-            Status::Absent => "absent",
-            Status::NoParagraph => "no-paragraph",
-            Status::NoArticle => "no-article",
-        }
     }
 }
 
@@ -292,7 +448,7 @@ fn names_article(scope: &str) -> bool {
 }
 
 pub fn warning_id(
-    rule: &str,
+    rule: Rule,
     law_id: &str,
     source: &Provision,
     scope: &str,
@@ -306,7 +462,7 @@ pub fn warning_id(
         .collect();
     let mut h = Sha256::new();
     for part in [
-        rule,
+        rule.as_str(),
         law_id,
         &source.article,
         &source.paragraph.to_string(),
@@ -330,8 +486,8 @@ pub fn warning_id(
 #[allow(clippy::too_many_arguments)]
 pub fn plain(
     law: &Law,
-    rule: &str,
-    status: &str,
+    rule: Rule,
+    status: Status,
     confidence: Confidence,
     source: Provision,
     quoted: String,
@@ -340,9 +496,17 @@ pub fn plain(
     occurrence: usize,
 ) -> Warning {
     Warning {
-        id: warning_id(rule, &law.law_id, &source, status, &[], &quoted, occurrence),
-        rule: rule.to_string(),
-        status: status.to_string(),
+        id: warning_id(
+            rule,
+            &law.law_id,
+            &source,
+            status.as_str(),
+            &[],
+            &quoted,
+            occurrence,
+        ),
+        rule,
+        status,
         law_id: law.law_id.clone(),
         law_revision_id: law.revision_id.clone(),
         law_title: law.title.clone(),
@@ -434,11 +598,13 @@ fn check_article(
             match f.kind.as_str() {
                 "refs" => {}
                 kind => {
-                    if kind == "external" {
+                    let result = if kind == "external" {
                         counts.external += 1;
+                        ClauseResult::External
                     } else {
                         counts.unsupported += 1;
-                    }
+                        ClauseResult::Unsupported
+                    };
                     clauses.push(Clause {
                         law_id: law.law_id.clone(),
                         source: source.clone(),
@@ -446,7 +612,7 @@ fn check_article(
                         targets: Vec::new(),
                         quoted: f.quoted,
                         replacement: f.replacement,
-                        result: kind.to_string(),
+                        result,
                     });
                     continue;
                 }
@@ -476,7 +642,7 @@ fn check_article(
                     targets: Vec::new(),
                     quoted: f.quoted,
                     replacement: f.replacement,
-                    result: "external".to_string(),
+                    result: ClauseResult::External,
                 });
                 continue;
             }
@@ -487,7 +653,7 @@ fn check_article(
                 targets: targets.clone(),
                 quoted: f.quoted.clone(),
                 replacement: f.replacement.clone(),
-                result: best.name().to_string(),
+                result: best.clause_result(),
             });
             match best {
                 Status::Present => {
@@ -532,8 +698,8 @@ fn check_article(
                         occurrence,
                     )
                 },
-                rule: RULE.to_string(),
-                status: best.name().to_string(),
+                rule: RULE,
+                status: best,
                 law_id: law.law_id.clone(),
                 law_revision_id: law.revision_id.clone(),
                 law_title: law.title.clone(),
@@ -553,7 +719,7 @@ fn check_article(
         }
         let missing = out[first..]
             .iter()
-            .filter(|w| w.status == "no-article")
+            .filter(|w| w.status == Status::NoArticle)
             .count();
         if missing >= 2 {
             for w in &mut out[first..] {
@@ -602,7 +768,7 @@ mod tests {
         check(&law(body))
             .1
             .into_iter()
-            .map(|w| (w.status, w.confidence, w.quoted))
+            .map(|w| (w.status.as_str().to_string(), w.confidence, w.quoted))
             .collect()
     }
 
@@ -758,7 +924,44 @@ mod tests {
         let (counts, warnings, _) = check(&law(&body));
         assert_eq!(counts.matched, 0);
         assert_eq!(warnings.len(), 2);
-        assert!(warnings.iter().all(|w| w.status == "absent"));
+        assert!(warnings.iter().all(|w| w.status == Status::Absent));
+    }
+
+    #[test]
+    fn enum_as_str_matches_serde_kebab_case() {
+        for rule in Rule::ALL {
+            assert_eq!(
+                serde_json::to_value(rule).expect("rule serializes"),
+                serde_json::Value::String(rule.as_str().to_string())
+            );
+        }
+        for status in [
+            Status::Present,
+            Status::PresentWithoutParentheses,
+            Status::OtherParagraph,
+            Status::Absent,
+            Status::NoParagraph,
+            Status::NoArticle,
+            Status::Direction,
+            Status::MissingUnit,
+            Status::NoItem,
+            Status::DuplicateParagraph,
+            Status::DuplicateItem,
+            Status::ItemGap,
+            Status::TocMalformed,
+            Status::TocRange,
+            Status::Unpaired,
+            Status::TermAbsent,
+            Status::MixedKana,
+            Status::NearTerm,
+            Status::UnusedDefinition,
+            Status::DefinitionScope,
+        ] {
+            assert_eq!(
+                serde_json::to_value(status).expect("status serializes"),
+                serde_json::Value::String(status.as_str().to_string())
+            );
+        }
     }
 
     #[test]

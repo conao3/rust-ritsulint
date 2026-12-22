@@ -2,10 +2,10 @@ use std::collections::HashSet;
 
 use crate::generated::ritsulint_api as core;
 use crate::law::Law;
-use crate::read_as::{Confidence, Provision, Warning, warning_id};
+use crate::read_as::{Confidence, Provision, Rule, Status, Warning, warning_id};
 
-pub const NUMBER_RULE: &str = "numbering";
-pub const TOC_RULE: &str = "toc-range";
+pub const NUMBER_RULE: Rule = Rule::Numbering;
+pub const TOC_RULE: Rule = Rule::TocRange;
 
 type Key = Vec<u64>;
 
@@ -80,8 +80,8 @@ fn show(key: &Key) -> String {
 }
 
 struct Found {
-    rule: &'static str,
-    status: &'static str,
+    rule: Rule,
+    status: Status,
     source: Provision,
     quoted: String,
     context: String,
@@ -102,7 +102,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
             if !seen.insert(paragraph.num) {
                 found.push(Found {
                     rule: NUMBER_RULE,
-                    status: "duplicate-paragraph",
+                    status: Status::DuplicateParagraph,
                     source: source.clone(),
                     quoted: paragraph.num.to_string(),
                     context: paragraph.prose.chars().take(60).collect(),
@@ -115,7 +115,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
                 if !items.insert(item.num.as_str()) {
                     found.push(Found {
                         rule: NUMBER_RULE,
-                        status: "duplicate-item",
+                        status: Status::DuplicateItem,
                         source: source.clone(),
                         quoted: item.num.clone(),
                         context: item.sentence.chars().take(60).collect(),
@@ -130,7 +130,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
                 {
                     found.push(Found {
                         rule: NUMBER_RULE,
-                        status: "item-gap",
+                        status: Status::ItemGap,
                         source: source.clone(),
                         quoted: item.num.clone(),
                         context: item.sentence.chars().take(60).collect(),
@@ -160,9 +160,9 @@ pub fn check(law: &Law) -> Vec<Warning> {
             found.push(Found {
                 rule: TOC_RULE,
                 status: if malformed {
-                    "toc-malformed"
+                    Status::TocMalformed
                 } else {
-                    "toc-range"
+                    Status::TocRange
                 },
                 source: Provision {
                     article: show(&first),
@@ -185,13 +185,13 @@ pub fn check(law: &Law) -> Vec<Warning> {
                 f.rule,
                 &law.law_id,
                 &f.source,
-                f.status,
+                f.status.as_str(),
                 &[],
                 &f.quoted,
                 occurrence,
             ),
-            rule: f.rule.to_string(),
-            status: f.status.to_string(),
+            rule: f.rule,
+            status: f.status,
             law_id: law.law_id.clone(),
             law_revision_id: law.revision_id.clone(),
             law_title: law.title.clone(),
@@ -202,7 +202,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
             replacement: String::new(),
             nearest: String::new(),
             similarity: 0.0,
-            confidence: if f.status == "item-gap" {
+            confidence: if f.status == Status::ItemGap {
                 Confidence::Medium
             } else {
                 Confidence::High
@@ -245,7 +245,7 @@ mod tests {
         );
         let found = check(&law(toc, &body));
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].status, "toc-range");
+        assert_eq!(found[0].status, Status::TocRange);
         assert_eq!(found[0].actual, "1..2_3");
     }
 
@@ -263,10 +263,10 @@ mod tests {
     #[test]
     fn item_number_written_twice_is_reported() {
         let body = "<Article Num=\"1\"><Paragraph Num=\"1\"><ParagraphSentence>次のとおりとする。</ParagraphSentence><Item Num=\"1\"><ItemSentence>甲</ItemSentence></Item><Item Num=\"2\"><ItemSentence>乙</ItemSentence></Item><Item Num=\"2\"><ItemSentence>丙</ItemSentence></Item><Item Num=\"4\"><ItemSentence>丁</ItemSentence></Item></Paragraph></Article>";
-        let statuses: Vec<String> = check(&law("", body))
+        let statuses: Vec<Status> = check(&law("", body))
             .into_iter()
             .map(|w| w.status)
             .collect();
-        assert_eq!(statuses, ["duplicate-item", "item-gap"]);
+        assert_eq!(statuses, [Status::DuplicateItem, Status::ItemGap]);
     }
 }

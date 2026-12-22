@@ -1,9 +1,9 @@
 use crate::generated::ritsulint_api as core;
 use crate::law::{Article, Law, Paragraph};
-use crate::read_as::{Confidence, Provision, Warning, warning_id};
+use crate::read_as::{Confidence, Provision, Rule, Status, Warning, warning_id};
 
-pub const RULE: &str = "relative-ref";
-pub const UNIT_RULE: &str = "missing-unit";
+pub const RULE: Rule = Rule::RelativeRef;
+pub const UNIT_RULE: Rule = Rule::MissingUnit;
 
 const APPENDIX_WORDS: [&str; 9] = [
     "別表", "様式", "附則", "別記", "付録", "別図", "別紙", "付表", "告示",
@@ -51,8 +51,8 @@ fn in_appendix(prefix: &[char]) -> bool {
 }
 
 struct Found {
-    rule: &'static str,
-    status: &'static str,
+    rule: Rule,
+    status: Status,
     confidence: Confidence,
     target: Option<Provision>,
     quoted: String,
@@ -96,7 +96,7 @@ fn paragraph_refs(
             if !in_appendix(prefix) {
                 push(
                     UNIT_RULE,
-                    "missing-unit",
+                    Status::MissingUnit,
                     Confidence::High,
                     None,
                     String::new(),
@@ -124,7 +124,7 @@ fn paragraph_refs(
                     };
                     push(
                         RULE,
-                        "no-paragraph",
+                        Status::NoParagraph,
                         Confidence::High,
                         Some(target),
                         shape(other),
@@ -148,7 +148,7 @@ fn paragraph_refs(
                         before.num,
                         before.items.len()
                     );
-                    push(RULE, "no-item", Confidence::High, Some(target), actual);
+                    push(RULE, Status::NoItem, Confidence::High, Some(target), actual);
                 }
             }
             "prev-paragraphs" => {
@@ -158,11 +158,17 @@ fn paragraph_refs(
                     } else {
                         Confidence::High
                     };
-                    push(RULE, "no-paragraph", confidence, None, shape(article));
+                    push(RULE, Status::NoParagraph, confidence, None, shape(article));
                 }
             }
             "next-paragraph" if position + 1 >= article.paragraphs.len() => {
-                push(RULE, "no-paragraph", Confidence::High, None, shape(article));
+                push(
+                    RULE,
+                    Status::NoParagraph,
+                    Confidence::High,
+                    None,
+                    shape(article),
+                );
             }
             _ => {}
         }
@@ -185,7 +191,7 @@ fn item_refs(article: &Article, paragraph: &Paragraph, out: &mut Vec<Found>) {
                 let end = start.saturating_add(length).min(chars.len());
                 out.push(Found {
                     rule: RULE,
-                    status: "no-item",
+                    status: Status::NoItem,
                     confidence: if position == 0 {
                         Confidence::Low
                     } else {
@@ -236,13 +242,13 @@ pub fn check(law: &Law) -> Vec<Warning> {
                         f.rule,
                         &law.law_id,
                         &source,
-                        f.status,
+                        f.status.as_str(),
                         &targets,
                         &f.quoted,
                         occurrence,
                     ),
-                    rule: f.rule.to_string(),
-                    status: f.status.to_string(),
+                    rule: f.rule,
+                    status: f.status,
                     law_id: law.law_id.clone(),
                     law_revision_id: law.revision_id.clone(),
                     law_title: law.title.clone(),
@@ -293,7 +299,14 @@ mod tests {
     fn found(body: &str) -> Vec<(String, String, Confidence, String)> {
         check(&law(body))
             .into_iter()
-            .map(|w| (w.rule, w.status, w.confidence, w.quoted))
+            .map(|w| {
+                (
+                    w.rule.as_str().to_string(),
+                    w.status.as_str().to_string(),
+                    w.confidence,
+                    w.quoted,
+                )
+            })
             .collect()
     }
 

@@ -5,7 +5,19 @@ use serde::Serialize;
 
 use crate::check;
 use crate::law::Law;
-use crate::read_as::{self, Clause, Warning};
+use crate::read_as::{self, Clause, ClauseResult, Rule, Warning};
+
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum OriginKind {
+    Oldest,
+    Enacted,
+    TargetChanged,
+    Renumbered,
+    ClauseNew,
+    WasUnchecked,
+    Introduced,
+}
 
 /// Since which revision a warning of the latest revision has been given, and what the revision
 /// before that had in its place.
@@ -13,7 +25,7 @@ use crate::read_as::{self, Clause, Warning};
 #[serde(rename_all = "PascalCase")]
 pub struct Origin {
     pub id: String,
-    pub rule: String,
+    pub rule: Rule,
     pub law_id: String,
     pub first_revision_id: String,
     /// `oldest`: given since the oldest revision read. `enacted`: the oldest revision is the law
@@ -22,7 +34,7 @@ pub struct Origin {
     /// matched other provisions. `clause-new`: the revision before lacked the clause.
     /// `was-unchecked`: the revision before had the clause outside what the rule resolves.
     /// `introduced`: a warning of another rule that the revision before lacked.
-    pub kind: String,
+    pub kind: OriginKind,
     pub revisions: usize,
 }
 
@@ -131,9 +143,9 @@ fn before_index(previous: &Revision, current: &Warning) -> Option<usize> {
         .map(|(i, _)| *i)
 }
 
-fn kind(previous: &Revision, first: &Warning) -> &'static str {
+fn kind(previous: &Revision, first: &Warning) -> OriginKind {
     if first.rule != read_as::RULE {
-        return "introduced";
+        return OriginKind::Introduced;
     }
     let candidates: Vec<&Clause> = previous
         .clauses
@@ -146,15 +158,15 @@ fn kind(previous: &Revision, first: &Warning) -> &'static str {
         .or_else(|| candidates.iter().find(|c| c.source == first.source))
         .or_else(|| candidates.first());
     match clause {
-        None => "clause-new",
-        Some(c) if c.result == "present" => {
+        None => OriginKind::ClauseNew,
+        Some(c) if c.result == ClauseResult::Present => {
             if c.targets == first.targets && c.source == first.source {
-                "target-changed"
+                OriginKind::TargetChanged
             } else {
-                "renumbered"
+                OriginKind::Renumbered
             }
         }
-        Some(_) => "was-unchecked",
+        Some(_) => OriginKind::WasUnchecked,
     }
 }
 
@@ -234,14 +246,14 @@ fn origins_with(
                     let prev_rev = slots[prev].revision().expect("previous slot has revision");
                     kind(prev_rev, first_warning)
                 }
-                None if first_rev.id.ends_with("_000000000000000") => "enacted",
-                None => "oldest",
+                None if first_rev.id.ends_with("_000000000000000") => OriginKind::Enacted,
+                None => OriginKind::Oldest,
             };
             pending.push((
                 warning.id.clone(),
-                warning.rule.clone(),
+                warning.rule,
                 first_rev.id.clone(),
-                origin_kind.to_string(),
+                origin_kind,
             ));
         }
         for idx in 0..latest_idx {
@@ -348,7 +360,7 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].rule, read_as::RULE);
         assert_eq!(found[0].first_revision_id, rev2);
-        assert_eq!(found[0].kind, "target-changed");
+        assert_eq!(found[0].kind, OriginKind::TargetChanged);
         assert_eq!(found[0].revisions, 2);
     }
 
@@ -370,7 +382,7 @@ mod tests {
         let found = origins(&files).2;
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].first_revision_id, rev2);
-        assert_eq!(found[0].kind, "clause-new");
+        assert_eq!(found[0].kind, OriginKind::ClauseNew);
         assert_eq!(found[0].revisions, 2);
     }
 
@@ -393,7 +405,7 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].rule, crate::reading::RULE);
         assert_eq!(found[0].first_revision_id, rev2);
-        assert_eq!(found[0].kind, "introduced");
+        assert_eq!(found[0].kind, OriginKind::Introduced);
     }
 
     #[test]
@@ -429,9 +441,9 @@ mod tests {
         let found = origins(&files).2;
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].first_revision_id, enacted_rev1);
-        assert_eq!(found[0].kind, "enacted");
+        assert_eq!(found[0].kind, OriginKind::Enacted);
         assert_eq!(found[1].first_revision_id, oldest_rev1);
-        assert_eq!(found[1].kind, "oldest");
+        assert_eq!(found[1].kind, OriginKind::Oldest);
     }
 
     #[test]
@@ -503,7 +515,7 @@ mod tests {
         assert!(unreadable.is_empty());
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].first_revision_id, rev4);
-        assert_eq!(found[0].kind, "target-changed");
+        assert_eq!(found[0].kind, OriginKind::TargetChanged);
         assert_eq!(found[0].revisions, 5);
     }
 }

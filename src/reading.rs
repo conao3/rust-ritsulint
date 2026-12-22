@@ -2,9 +2,11 @@ use serde::Serialize;
 
 use crate::generated::ritsulint_api as core;
 use crate::law::Law;
-use crate::read_as::{Clause, Confidence, Provision, Warning, warning_id};
+use crate::read_as::{
+    Clause, ClauseResult, Confidence, Provision, Rule, Status, Warning, warning_id,
+};
 
-pub const RULE: &str = "read-as-overlap";
+pub const RULE: Rule = Rule::ReadAsOverlap;
 
 /// The provisions read under the read-as clauses written for them. A group is the clauses of one
 /// paragraph for one provision of the same law whose quoted words stand in it.
@@ -105,7 +107,7 @@ fn crossing(text: &str, clauses: &[(String, String)]) -> Option<(String, usize, 
 
 pub fn check(law: &Law, clauses: &[Clause]) -> (Counts, Vec<Warning>, Vec<Group>) {
     let mut pending: Vec<Pending> = Vec::new();
-    for c in clauses.iter().filter(|c| c.result == "present") {
+    for c in clauses.iter().filter(|c| c.result == ClauseResult::Present) {
         let quoted = c.quoted.replace('／', "");
         for target in &c.targets {
             let Some(text) = text_of(law, target) else {
@@ -184,8 +186,8 @@ pub fn check(law: &Law, clauses: &[Clause]) -> (Counts, Vec<Warning>, Vec<Group>
             let targets = vec![p.target.clone()];
             warnings.push(Warning {
                 id: warning_id(RULE, &law.law_id, p.source, "", &targets, &quoted, 0),
-                rule: RULE.to_string(),
-                status: "direction".to_string(),
+                rule: RULE,
+                status: Status::Direction,
                 law_id: law.law_id.clone(),
                 law_revision_id: law.revision_id.clone(),
                 law_title: law.title.clone(),

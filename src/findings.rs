@@ -1,7 +1,7 @@
 use std::fmt::Write;
 
 use crate::law::Law;
-use crate::read_as::{self, Confidence, Warning};
+use crate::read_as::{self, Confidence, Status, Warning};
 
 /// The code points of a text as a Lean list of numerals.
 fn points(text: &str) -> String {
@@ -50,7 +50,7 @@ pub fn certificates(law: &Law, warnings: &[Warning]) -> String {
     for w in warnings {
         if w.rule != read_as::RULE
             || w.confidence != Confidence::High
-            || !matches!(w.status.as_str(), "absent" | "other-paragraph")
+            || !matches!(w.status, Status::Absent | Status::OtherParagraph)
         {
             continue;
         }

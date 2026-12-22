@@ -4,11 +4,11 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::law::Law;
-use crate::read_as::{Confidence, Provision, Warning, plain};
+use crate::read_as::{Confidence, Provision, Rule, Status, Warning, plain};
 
-pub const NEAR_RULE: &str = "near-term";
-pub const SCOPE_RULE: &str = "definition-scope";
-pub const UNUSED_RULE: &str = "unused-definition";
+pub const NEAR_RULE: Rule = Rule::NearTerm;
+pub const SCOPE_RULE: Rule = Rule::DefinitionScope;
+pub const UNUSED_RULE: Rule = Rule::UnusedDefinition;
 
 static DEFINITION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -194,7 +194,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
             out.push(plain(
                 law,
                 NEAR_RULE,
-                "near-term",
+                Status::NearTerm,
                 Confidence::Low,
                 source,
                 word,
@@ -209,7 +209,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
             out.push(plain(
                 law,
                 UNUSED_RULE,
-                "unused-definition",
+                Status::UnusedDefinition,
                 Confidence::Medium,
                 d.source.clone(),
                 d.term.clone(),
@@ -267,7 +267,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
             let mut warning = plain(
                 law,
                 SCOPE_RULE,
-                "definition-scope",
+                Status::DefinitionScope,
                 Confidence::Low,
                 Provision {
                     article: article.num.clone(),
@@ -310,7 +310,7 @@ mod tests {
     fn found(articles: &[&str]) -> Vec<(String, String)> {
         check(&law(articles))
             .into_iter()
-            .map(|w| (w.rule, w.quoted))
+            .map(|w| (w.rule.as_str().to_string(), w.quoted))
             .collect()
     }
 

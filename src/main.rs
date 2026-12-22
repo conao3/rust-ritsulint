@@ -17,11 +17,11 @@ use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand, ValueEnum, builder::PossibleValuesParser};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
 use law::Law;
-use read_as::{Clause, Confidence, Counts, Warning};
+use read_as::{Clause, Confidence, Counts, Rule, Warning};
 
 const EXIT_USAGE: u8 = 252;
 const EXIT_INPUT: u8 = 254;
@@ -160,27 +160,13 @@ fn valid_date(as_of: &str) -> Result<(), (u8, String)> {
     Ok(())
 }
 
-const RULES: [&str; 13] = [
-    read_as::RULE,
-    external::RULE,
-    reading::RULE,
-    relative_ref::RULE,
-    relative_ref::UNIT_RULE,
-    structure::NUMBER_RULE,
-    structure::TOC_RULE,
-    text::TERM_RULE,
-    text::BRACKET_RULE,
-    text::SPELLING_RULE,
-    terms::UNUSED_RULE,
-    terms::NEAR_RULE,
-    terms::SCOPE_RULE,
-];
+const RULES: [Rule; Rule::ALL.len()] = Rule::ALL;
 
 #[derive(Args)]
 struct CheckOptions {
     /// Report only this rule (repeat to include several)
-    #[arg(long = "rule", value_parser = PossibleValuesParser::new(RULES))]
-    rules: Vec<String>,
+    #[arg(long = "rule", value_enum)]
+    rules: Vec<Rule>,
     /// Report warnings at this confidence or higher
     #[arg(long, value_enum)]
     min_confidence: Option<Confidence>,
@@ -191,6 +177,7 @@ struct CheckOptions {
 
 impl CheckOptions {
     fn includes(&self, warning: &Warning) -> bool {
+        debug_assert!(RULES.contains(&warning.rule));
         (self.rules.is_empty() || self.rules.contains(&warning.rule))
             && self
                 .min_confidence
@@ -420,7 +407,7 @@ fn write_report(report: &Report, output: Output, out: &mut impl Write) -> io::Re
                     out,
                     "| {} | {} | {} ({}) | {}/{} | {} | {} | {} |",
                     escape_table_cell(&w.id),
-                    escape_table_cell(&w.status),
+                    escape_table_cell(w.status.as_str()),
                     escape_table_cell(&w.law_title),
                     escape_table_cell(&w.law_id),
                     escape_table_cell(&w.source.article),
@@ -533,7 +520,7 @@ fn run(cli: Cli) -> Result<u8, (u8, String)> {
     }
     report.warnings.retain(|w| options.includes(w));
     for w in &report.warnings {
-        *report.rules.entry(w.rule.clone()).or_default() += 1;
+        *report.rules.entry(w.rule.as_str().to_string()).or_default() += 1;
     }
     print_report(&report, cli.output)?;
     Ok(if options.fail_on_warnings && !report.warnings.is_empty() {
@@ -710,8 +697,8 @@ mod tests {
             rules: BTreeMap::new(),
             warnings: vec![Warning {
                 id: "id-1".to_string(),
-                rule: read_as::RULE.to_string(),
-                status: "absent".to_string(),
+                rule: read_as::RULE,
+                status: read_as::Status::Absent,
                 law_id: "100AC0000000001".to_string(),
                 law_revision_id: "100AC0000000001_20260101_000000000000000".to_string(),
                 law_title: "法|題名".to_string(),

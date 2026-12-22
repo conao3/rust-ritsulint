@@ -5,11 +5,11 @@ use regex::Regex;
 
 use crate::generated::ritsulint_api as core;
 use crate::law::Law;
-use crate::read_as::{Confidence, Provision, Warning, plain};
+use crate::read_as::{Confidence, Provision, Rule, Status, Warning, plain};
 
-pub const BRACKET_RULE: &str = "brackets";
-pub const SPELLING_RULE: &str = "spelling";
-pub const TERM_RULE: &str = "referenced-term";
+pub const BRACKET_RULE: Rule = Rule::Brackets;
+pub const SPELLING_RULE: Rule = Rule::Spelling;
+pub const TERM_RULE: Rule = Rule::ReferencedTerm;
 
 static ARTICLE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new("(^|[^法令則程範約款）号])第([一二三四五六七八九十百千]+)条((?:の[一二三四五六七八九十百千]+)*)")
@@ -127,7 +127,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
                 out.push(plain(
                     law,
                     BRACKET_RULE,
-                    "unpaired",
+                    Status::Unpaired,
                     Confidence::Medium,
                     source.clone(),
                     chars[from..to].iter().collect(),
@@ -215,7 +215,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
                 let mut warning = plain(
                     law,
                     TERM_RULE,
-                    "term-absent",
+                    Status::TermAbsent,
                     if target.text.contains(&stem) {
                         Confidence::Low
                     } else {
@@ -244,7 +244,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
                 out.push(plain(
                     law,
                     SPELLING_RULE,
-                    "mixed-kana",
+                    Status::MixedKana,
                     Confidence::Medium,
                     source.clone(),
                     word.clone(),
@@ -289,7 +289,7 @@ mod tests {
     fn found(articles: &[&[&str]]) -> Vec<(String, String)> {
         check(&law(articles))
             .into_iter()
-            .map(|w| (w.rule, w.quoted))
+            .map(|w| (w.rule.as_str().to_string(), w.quoted))
             .collect()
     }
 

@@ -8,10 +8,10 @@ use regex::Regex;
 use crate::generated::ritsulint_api as core;
 use crate::law::Law;
 use crate::read_as::{
-    Confidence, Provision, Status, Warning, nearest, similarity, status_of, warning_id,
+    Confidence, Provision, Rule, Status, Warning, nearest, similarity, status_of, warning_id,
 };
 
-pub const RULE: &str = "read-as-quote-external";
+pub const RULE: Rule = Rule::ReadAsQuoteExternal;
 
 const N: &str = "[一二三四五六七八九十百千]+";
 
@@ -301,8 +301,8 @@ pub fn check(
                 &p.quoted,
                 occurrence,
             ),
-            rule: RULE.to_string(),
-            status: status.name().to_string(),
+            rule: RULE,
+            status,
             law_id: p.law_id.clone(),
             law_revision_id: p.law_revision_id.clone(),
             law_title: p.law_title.clone(),
@@ -402,7 +402,7 @@ mod tests {
         assert_eq!(counts.matched, 0);
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].rule, RULE);
-        assert_eq!(warnings[0].status, "absent");
+        assert_eq!(warnings[0].status, Status::Absent);
         assert_eq!(warnings[0].confidence, Confidence::Medium);
         assert_eq!(warnings[0].target_law_id, "100AC0000000001");
         assert_eq!(warnings[0].target_law_title, "対象法");
