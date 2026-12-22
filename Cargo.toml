@@ -6,6 +6,7 @@ edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/conao3/rust-ritsulint"
 readme = "README.md"
+include = ["/src/**", "/Cargo.toml", "/Cargo.lock", "/LICENSE", "/README.md"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }

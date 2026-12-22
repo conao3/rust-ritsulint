@@ -10,13 +10,14 @@ all: check
 # Build the Lean package (the checks in Test.lean included) and regenerate src/generated/.
 .PHONY: generate
 generate:
-	cd lean && lake build
+	lake -d lean build --wfail
 	$(LEANFRAN) generate --output text
 	rustfmt --edition 2024 src/generated/mod.rs
 
 .PHONY: check-generated
 check-generated: generate
 	git diff --exit-code -- src/generated
+	test -z "$$(git ls-files --others --exclude-standard -- src/generated)"
 
 .PHONY: fmt-check
 fmt-check:
@@ -49,6 +50,7 @@ corpus-check:
 	test -n "$(AS_OF)"
 	cargo build --release
 	./target/release/ritsulint corpus check-corpus --xml-dir "$(CORPUS)" --as-of "$(AS_OF)" > target/corpus.json
+	jq -e '.Unreadable | length == 0' target/corpus.json >/dev/null
 	jq -r '[.Warnings[] | select(.Confidence == "high") | .Rule + " " + .LawId] | unique | .[]' target/corpus.json | LC_ALL=C sort > target/corpus-found.txt
 	LC_ALL=C sort tests/corpus-expected.txt | LC_ALL=C comm -23 - target/corpus-found.txt > target/corpus-missing.txt
 	test ! -s target/corpus-missing.txt
@@ -73,9 +75,10 @@ site-data:
 	test -n "$(CORPUS)"
 	test -n "$(AS_OF)"
 	cargo build --release
-	./target/release/ritsulint corpus check-corpus --xml-dir "$(CORPUS)" --as-of "$(AS_OF)" \
-		| jq -c --arg asof "$(AS_OF)" '{AsOf: ($$asof[0:4] + "-" + $$asof[4:6] + "-" + $$asof[6:8]), Laws, LawsWithoutArticles, Counts, ExternalChecked, Readings, Warnings: [.Warnings[] | {Id, Rule, Status, LawId, LawTitle, Source, Scope, Targets, Quoted, Nearest, Confidence} + (if .Context then {Context} else {} end) + (if .Actual then {Actual} else {} end) + (if .TargetLawTitle then {TargetLawId, TargetLawTitle} else {} end) + (if .Rule == "read-as-overlap" then {Replacement} else {} end)]}' \
-		> target/warnings.json.tmp
+	./target/release/ritsulint corpus check-corpus --xml-dir "$(CORPUS)" --as-of "$(AS_OF)" > target/site-corpus.json.tmp
+	jq -e '.Unreadable | length == 0' target/site-corpus.json.tmp >/dev/null
+	jq -c --arg asof "$(AS_OF)" '{AsOf: ($$asof[0:4] + "-" + $$asof[4:6] + "-" + $$asof[6:8]), Laws, LawsWithoutArticles, Counts, ExternalChecked, Readings, Warnings: [.Warnings[] | {Id, Rule, Status, LawId, LawTitle, Source, Scope, Targets, Quoted, Nearest, Confidence} + (if .Context then {Context} else {} end) + (if .Actual then {Actual} else {} end) + (if .TargetLawTitle then {TargetLawId, TargetLawTitle} else {} end) + (if .Rule == "read-as-overlap" then {Replacement} else {} end)]}' target/site-corpus.json.tmp > target/warnings.json.tmp
+	rm -f target/site-corpus.json.tmp
 	mv target/warnings.json.tmp site/data/warnings.json
 
 # Write since which revision each warning is given, from every revision of the laws with a

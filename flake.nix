@@ -48,7 +48,14 @@
             cargo = rust;
             rustc = rust;
           };
-          src = pkgs.lib.cleanSource ./.;
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [
+              ./Cargo.toml
+              ./Cargo.lock
+              ./src
+            ];
+          };
         in
         {
           _module.args.pkgs = pkgs;
