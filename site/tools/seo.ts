@@ -156,7 +156,10 @@ export function renderHead(page: Page): string {
     property("og:image", `${ORIGIN}${BASE}og/${page.image}.png`),
     property("og:image:width", "1200"),
     property("og:image:height", "630"),
-    property("og:image:alt", page.law === undefined ? page.heading : "ritsulint による法令の条文の検査結果"),
+    property(
+      "og:image:alt",
+      page.law === undefined ? "法令の条文を自動検査した結果" : "法令ごとの条文の検査結果",
+    ),
     property("og:site_name", "Conao3 Notes"),
     property("og:locale", "ja_JP"),
     named("twitter:card", "summary_large_image"),
