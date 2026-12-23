@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vp dev",
     "build": "vp build",
+    "build:tools": "vp build -c vite.tools.config.ts && node scripts/check-tools-dist.mjs",
     "check": "vp check && tsc --noEmit && vp test run",
     "test": "vp test run",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "laws": "node scripts/laws.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "4.3.5",
@@ -18,6 +20,7 @@
     "tailwindcss": "4.3.5"
   },
   "devDependencies": {
+    "@types/node": "24.10.1",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",

@@ -5,3 +5,8 @@ allowBuilds:
 
 runtimeOnFail: ignore
 pmOnFail: ignore
+# NixOS can only start the statically linked type checker of `vp check`.
+supportedArchitectures:
+  libc:
+    - current
+    - musl

@@ -94,7 +94,13 @@ site-origins:
 
 .PHONY: site-check
 site-check:
-	cd site && pnpm install --frozen-lockfile && pnpm run check && pnpm run build
+	cd site && pnpm install --frozen-lockfile && pnpm run check && pnpm run build && pnpm run build:tools
+
+# Write site/data/laws.json: the provisions that the pages of the tools site quote, from the
+# e-Gov API as of the date of site/data/warnings.json. Run it after site-data.
+.PHONY: site-laws
+site-laws:
+	cd site && pnpm run laws && pnpm exec vp fmt tools scripts
 
 # Publish site/dist to the Worker. Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
 .PHONY: site-deploy

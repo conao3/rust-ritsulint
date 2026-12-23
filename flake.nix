@@ -82,6 +82,12 @@
               pkgs.nodejs_26
               pkgs.pnpm
             ];
+            # The type-aware linter of site/ ships a static build that also runs on NixOS.
+            shellHook = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+              export TSRS_BINARY="$(git rev-parse --show-toplevel)/site/node_modules/.pnpm/node_modules/@tsrs/linux-${
+                if pkgs.stdenv.hostPlatform.isAarch64 then "arm64" else "x64"
+              }-musl/tsrs"
+            '';
           };
 
           treefmt = {

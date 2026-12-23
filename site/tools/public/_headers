@@ -1,0 +1,26 @@
+/tools/ritsulint/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Link: <https://s.conao3.com/tools/ritsulint/sitemap.xml>; rel="sitemap"; type="application/xml", <https://s.conao3.com/tools/ritsulint/llms.txt>; rel="describedby"; type="text/plain"
+
+/tools/ritsulint/llms.txt
+  Content-Type: text/plain; charset=utf-8
+
+/tools/ritsulint/sitemap.xml
+  Content-Type: application/xml; charset=utf-8
+
+/tools/ritsulint/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/tools/ritsulint/og/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=604800
+
+/tools/ritsulint/favicon.ico
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/tools/ritsulint/favicon.svg
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/tools/ritsulint/apple-touch-icon.png
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

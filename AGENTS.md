@@ -32,6 +32,7 @@
 - `nix develop --command make corpus-check CORPUS=<dir> AS_OF=<YYYYMMDD>`: the full corpus. Run it after changing `Core.lean` or `read_as.rs`. The corpus is the unpacked e-Gov bulk download and is not in the repository.
 
 - `nix develop --command make site-check`: format, lint, type check, unit tests and build of `site/`.
+- `site/tools/`, `site/vite.tools.config.ts` and `site/wrangler.tools.jsonc`: the build for `https://s.conao3.com/tools/ritsulint/`, which shares `site/src/` with the site on `ritsulint.conao3.com`. `tools/select.ts` decides which laws have a page. Run `nix develop --command make site-laws` after `make site-data`. Own text has no U+00B7, U+30FB or U+2014; text quoted from a law keeps its characters inside `data-law-text`, and `scripts/check-tools-dist.mjs` checks both. See README "Tools site".
 - `nix develop --command make site-data CORPUS=<dir> AS_OF=<YYYYMMDD>` and `nix develop --command make site-origins REVISIONS=<dir> AS_OF=<YYYYMMDD>`: refresh `site/data/warnings.json` and `site/data/origins.json`. Publish from `master` with `gh workflow run deploy.yml -R conao3/rust-ritsulint --ref master` (updates the `deploy` branch for Cloudflare Workers Builds), or directly from a local checkout with `nix develop --command make site-deploy`.
 
 ## Conventions

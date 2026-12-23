@@ -76,9 +76,9 @@ export const rules: Rule[] = [
 ];
 
 export const ruleLabel: Record<Rule, string> = {
-  "read-as-quote": "読替えの引用",
-  "read-as-quote-external": "読替えの引用 (別の法令)",
-  "read-as-overlap": "読替えの引用の重なり",
+  "read-as-quote": "読み替えの引用",
+  "read-as-quote-external": "読み替えの引用 (別の法令)",
+  "read-as-overlap": "読み替えの引用の重なり",
   "relative-ref": "相対参照",
   "missing-unit": "単位の脱字",
   numbering: "番号",
@@ -93,19 +93,19 @@ export const ruleLabel: Record<Rule, string> = {
 
 export const ruleNote: Record<Rule, string> = {
   "read-as-quote":
-    "「第○条中「A」とあるのは「B」と読み替える」の A が、同じ法令の引用先の条・項にない。引用先だけが改正されると生じる",
+    "「第○条中「A」とあるのは「B」と読み替える」の A が、同じ法令の引用先の条や項にない。引用先だけが改正されると生じる",
   "read-as-quote-external":
-    "別の法令の条を引用する読替えの A が、その法令の条・項にない。法令名・法令番号・定義された略称で法令を特定できた句が対象",
+    "別の法令の条を引用する読み替えの A が、その法令の条や項にない。法令名、法令番号、定義された略称で法令を特定できた句が対象",
   "read-as-overlap":
-    "同じ条・項を読み替える 2 つの句の引用が、条文の上で一部だけ重なる。どちらの句を先に当てるかで、読み替えたあとの文が変わる",
+    "同じ条や項を読み替える 2 つの句の引用が、条文の上で一部だけ重なる。どちらの句を先に当てるかで、読み替えたあとの文が変わる",
   "relative-ref":
     "「前条第二項」「次項」「前三号」のように位置で指す参照の先に、項や号がない。間に条を足す改正で指す先がずれると生じる",
   "missing-unit": "「第九十八第二項」のように、条番号のあとの「条」がない参照",
   numbering: "同じ条の中に同じ番号の項、同じ項の中に同じ番号の号が 2 つある。または号の番号が飛んでいる",
-  "toc-range": "目次が章・節に書く条の範囲「（第 A 条―第 B 条）」の外に、その章・節の条がある",
+  "toc-range": "目次が章や節に書く条の範囲「（第 A 条―第 B 条）」の外に、その章や節の条がある",
   "referenced-term":
     "「前項に規定する X」「第 N 項に規定する X」の X が、指している項の文にない。X が 5 字以上の語のときだけ見る",
-  brackets: "1 つの項の中で、鉤括弧か丸括弧の開きと閉じが対応していない。読替え規定の項は見ない",
+  brackets: "1 つの項の中で、鉤括弧か丸括弧の開きと閉じが対応していない。読み替え規定の項は見ない",
   spelling:
     "同じ法令の中で、同じ片仮名の語を小書きの字 (ッ、ャ、ァ) と大きい字 (ツ、ヤ、ア) の両方で書いている。ほかの法令の題名を元の表記で引いている場合を含む",
   "unused-definition": "「以下「X」という。」で定義した語が、その法令の定義のほかに出てこない",
@@ -118,7 +118,7 @@ export const ruleNote: Record<Rule, string> = {
 export const confidenceLabel: Record<Confidence, string> = { high: "高", medium: "中", low: "低" };
 
 export const confidenceNote: Record<Confidence, string> = {
-  high: "条文を読んで確かめたもの。番号・目次・脱字は条文の構造だけで決まる",
+  high: "条文を読んで確かめたもの。番号、目次、脱字は条文の構造だけで決まる",
   medium: "誤検出を含む。参照先や法令の解決違い、同じ意味の言い換えなど",
   low: "誤検出が大半を占める見込みのもの",
 };
@@ -134,7 +134,7 @@ export function status(w: Warning): string {
   return statusLabel[w.Status] ?? w.Status;
 }
 
-export type LawKind = "法律" | "政令・勅令" | "府省令・規則";
+export type LawKind = "法律" | "政令、勅令" | "府省令、規則";
 
 export function lawKind(lawId: string): LawKind {
   const code = /^\d{3}([A-Z]+)/.exec(lawId)?.[1] ?? "";
@@ -142,9 +142,9 @@ export function lawKind(lawId: string): LawKind {
     return "法律";
   }
   if (code === "CO" || code === "IO") {
-    return "政令・勅令";
+    return "政令、勅令";
   }
-  return "府省令・規則";
+  return "府省令、規則";
 }
 
 export function article(num: string): string {
@@ -174,15 +174,15 @@ export function amendment(id: string): string {
   }
   const [, era, year, code, digits] = m;
   const law = code === "AC" || code === "CO" || code === "IO";
-  const kind = code === "AC" ? "法律" : code === "CO" ? "政令" : code === "IO" ? "勅令" : "省令・規則";
+  const kind = code === "AC" ? "法律" : code === "CO" ? "政令" : code === "IO" ? "勅令" : "省令や規則";
   const number = Number(law ? digits : digits?.slice(-3));
   return `${eras[era ?? ""] ?? ""}${Number(year) === 1 ? "元" : Number(year)}年${kind}第${number}号`;
 }
 
 const originLabel: Record<string, string> = {
-  "target-changed": "この改正で引用先の文言が変わり、読替えの引用が残った",
-  "clause-new": "読替えの句がこの版で書かれた",
-  renumbered: "この版で引用先の条・項の番号が変わった",
+  "target-changed": "この改正で引用先の文言が変わり、読み替えの引用が残った",
+  "clause-new": "読み替えの句がこの版で書かれた",
+  renumbered: "この版で引用先の条や項の番号が変わった",
   "was-unchecked": "この版から照合できる書き方になった",
 };
 

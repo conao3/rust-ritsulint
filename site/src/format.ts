@@ -41,7 +41,8 @@ export function readFilters(search: string = window.location.search): Filters {
   const params = new URLSearchParams(search);
   const c = params.get("c");
   const rule = params.get("rule") ?? "";
-  const kind = params.get("kind") ?? "";
+  // Links made before the labels changed write U+30FB between the kinds.
+  const kind = (params.get("kind") ?? "").replace("\u30fb", "、");
   return {
     query: params.get("q") ?? "",
     shown: c === null ? defaultShown : confidences.filter((x) => c.split(",").includes(x)),

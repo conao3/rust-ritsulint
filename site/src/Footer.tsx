@@ -124,7 +124,7 @@ const pillPrimary =
 const pillDefault =
   "border-stone-300 bg-white text-stone-700 data-[hovered]:bg-stone-50 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200 dark:data-[hovered]:bg-stone-700";
 
-export function Footer() {
+export function Footer({ icon = "/icon.jpg" }: { icon?: string }) {
   return (
     <footer className="w-full border-t border-stone-200 bg-stone-100/70 dark:border-stone-800 dark:bg-stone-900/60">
       <div className="mx-auto max-w-4xl px-4 py-9">
@@ -132,7 +132,7 @@ export function Footer() {
           <section className="space-y-4">
             <div className="flex items-start gap-3">
               <img
-                src="/icon.jpg"
+                src={icon}
                 alt="conao3"
                 width={40}
                 height={40}

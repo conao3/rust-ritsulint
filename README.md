@@ -185,6 +185,29 @@ gh workflow run deploy.yml -R conao3/rust-ritsulint --ref master
 
 `make site-data` writes `site/data/warnings.json` and `make site-origins` writes `site/data/origins.json`. Dispatching `deploy.yml` checks `site/` on `master` and updates the `deploy` branch that Cloudflare Workers Builds serves. For a direct local deploy, run `nix develop --command make site-deploy` with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 
+### Tools site
+
+`site/tools/` is a second build of the same data for `https://s.conao3.com/tools/ritsulint/`. It adds a static page for each law with a confirmed mismatch, and for the major laws whose warnings their own text does not explain. A page quotes the provisions of the revision that was checked and links to it on e-Gov.
+
+```sh
+nix develop --command make site-laws
+nix develop --command bash -c 'cd site && pnpm run build:tools'
+```
+
+`make site-laws` writes `site/data/laws.json` from the e-Gov API as of the date of `warnings.json`; run it after `make site-data`. The build reads only committed files. `pnpm run build:tools` writes `site/dist-tools/` and checks every page of it. `make site-check` includes it.
+
+`site/wrangler.tools.jsonc` defines a Worker with static assets only, on the routes below `/tools/ritsulint`. The Worker for the rest of `s.conao3.com` is built and deployed from another repository. The manual `Deploy tools site` workflow runs the checks and pushes `master` to the `deploy-tools` branch, which Workers Builds must watch with these settings:
+
+| Setting | Value |
+| --- | --- |
+| Worker name | `ritsulint-tools` |
+| Production branch | `deploy-tools` (no preview builds) |
+| Root directory | `/site` |
+| Build command | `pnpm run build:tools` |
+| Deploy command | `npx wrangler deploy -c wrangler.tools.jsonc` |
+
+`site/redirect/` replaces the site on `ritsulint.conao3.com` with 301 redirects to the tools site. No workflow deploys it.
+
 ## Release
 
 Maintainers can publish a patch release from `master` with GitHub CLI using crates.io Trusted Publishing.
