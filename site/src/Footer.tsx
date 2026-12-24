@@ -169,7 +169,7 @@ export function Footer({ icon = "/icon.jpg" }: { icon?: string }) {
                 rel="noopener"
                 className={`inline text-base leading-7 font-semibold text-stone-900 underline decoration-stone-400 underline-offset-4 data-[hovered]:decoration-stone-900 dark:text-stone-100 dark:decoration-stone-500 dark:data-[hovered]:decoration-stone-100 ${focusRing}`}
               >
-                e-Govの法令8,986件を90秒で検査して、条文を読んで確かめた食い違いを44法令で出すritsulintを作った
+                e-Govの法令8,986件を90秒で検査して、条文を読んで確かめた食い違いを43法令で出すritsulintを作った
                 <span className="ml-1 inline-block align-[-3px]">
                   <ArrowUpRightIcon />
                 </span>

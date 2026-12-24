@@ -54,7 +54,7 @@ export function App() {
             </p>
             <p className="rounded-md border border-stone-300 bg-stone-100 px-3 py-2 dark:border-stone-600 dark:bg-stone-800">
               警告は e-Gov
-              のデータの上の不一致です。官報に載った法令そのものの誤りかどうかは、改正法令の原文との照合が要ります。確度「中」「低」は誤検出を含みます。
+              のデータ上の不一致です。官報に載った法令そのものの誤りかどうかは、改正法令の原文と照合しないと分かりません。確度「中」「低」の警告は誤検出を含みます。
             </p>
             <p>
               ritsulint は Rust で書いたコマンドラインのツールで、条文の読み方

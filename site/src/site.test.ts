@@ -72,8 +72,8 @@ describe("data helpers", () => {
     expect(amendment("501AC0000000001")).toBe("令和元年法律第1号");
     expect(amendment("326CO0000000319")).toBe("昭和26年政令第319号");
     expect(amendment("321IO0000000391")).toBe("昭和21年勅令第391号");
-    expect(amendment("507M60000100012")).toContain("令和7年");
-    expect(amendment("507M60000100012")).toContain("第12号");
+    expect(amendment("325AC1000000202")).toBe("昭和25年法律第202号");
+    expect(amendment("507M60000100012")).toBe("令和7年の省令または規則第12号");
 
     expect(
       originText({
@@ -81,14 +81,14 @@ describe("data helpers", () => {
         FirstRevisionId: "321CONSTITUTION_19470503_000000000000000",
         Kind: "enacted",
       }),
-    ).toBe("制定時 (1947-05-03 施行) から");
+    ).toBe("この警告は制定時 (1947年5月3日施行) から出ています。");
     expect(
       originText({
         Id: "def",
         FirstRevisionId: "323AC0000000242_20260101_508AC0000000001",
         Kind: "target-changed",
       }),
-    ).toContain("2026-01-01 施行の版 (令和8年法律第1号) から");
+    ).toContain("2026年1月1日施行の版 (令和8年法律第1号) から出ています。この改正で");
   });
 
   it("formats article and provision labels", () => {
@@ -101,14 +101,16 @@ describe("data helpers", () => {
 
 describe("format helpers", () => {
   it("translates Rust actual() and bracket() diagnostic strings", () => {
-    expect(actual("1/2: 3 items, item 1 of them")).toBe("第1条第2項は3号まで。この参照は1番目の号にある");
-    expect(actual("2_3/1: 4 items")).toBe("第2条の3第1項は4号まで");
-    expect(actual(": 2 paragraphs")).toBe("本則は2項まで");
-    expect(actual("5: 3 paragraphs")).toBe("第5条は3項まで");
+    expect(actual("1/2: 3 items, item 1 of them")).toBe(
+      "第1条第2項は3号までで、この参照は1番目の号にあります",
+    );
+    expect(actual("2_3/1: 4 items")).toBe("第2条の3第1項は4号までです");
+    expect(actual(": 2 paragraphs")).toBe("本則は2項までです");
+    expect(actual("5: 3 paragraphs")).toBe("第5条は3項までです");
     expect(actual("unrecognized")).toBe("unrecognized");
 
-    expect(bracket("（ not closed")).toBe("「（」が閉じていない");
-    expect(bracket("」 without 「")).toBe("「」」に対応する「「」がない");
+    expect(bracket("（ not closed")).toBe("「（」が閉じていません");
+    expect(bracket("」 without 「")).toBe("「」」に対応する「「」がありません");
     expect(bracket("other")).toBe("other");
   });
 

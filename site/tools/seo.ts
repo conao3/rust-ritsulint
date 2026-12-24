@@ -30,15 +30,18 @@ function lawDescription(law: Law): string {
     ? "該当箇所の条文と、いつの版から続いているかを掲載しています。"
     : "誤検出を含む警告を、該当箇所の条文とあわせて掲載しています。";
   const [first = "", ...rest] = findings(law);
-  const many = law.confirmed ? "を検出しました。" : "に警告が出ました。";
+  const places = rest.length + 1;
   const more =
     rest.length > 0
-      ? `など ${rest.length + 1} か所${many}`
+      ? `など ${places} か所${law.confirmed ? "を検出しました。" : "に警告が出ました。"}`
       : `${law.confirmed ? "こと" : "可能性"}を検出しました。`;
   const name = `${shortTitle(law)}${number === undefined ? "" : ` (${number}) `}`;
-  const room = LIMIT - name.length - more.length - close.length - 9;
-  const shown = first.length > room ? `${first.slice(0, Math.max(room, 20))}…` : first;
-  return `${name}の条文を自動検査し、${shown}${more}${close}`;
+  const lead = `${name}の条文を自動検査し、`;
+  const result =
+    lead.length + first.length + more.length + close.length <= LIMIT
+      ? first + more
+      : `条文どうしが食い違う${law.confirmed ? "箇所" : "可能性のある箇所"}を ${places} か所検出しました。`;
+  return lead + result + close;
 }
 
 export const lawPage = (law: Law): Page => ({

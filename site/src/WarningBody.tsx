@@ -73,7 +73,7 @@ function ReadAs({ warning }: { warning: Warning }) {
     <>
       <p className={lead}>
         <span className="font-medium">{provision(warning.Source)}</span> の読み替えが、
-        <span className="font-medium">{target}</span> の文言として次を引用している。
+        <span className="font-medium">{target}</span> の文言として次を引用しています。
         <span className="ml-1 text-stone-500 dark:text-stone-400">({status(warning)})</span>
       </p>
       <dl className="mt-3 grid gap-x-3 gap-y-2 text-base sm:grid-cols-[7rem_1fr]">
@@ -100,7 +100,7 @@ function Reference({ warning }: { warning: Warning }) {
     <>
       <p className={lead}>
         <span className="font-medium">{provision(warning.Source)}</span> の「{warning.Quoted}」
-        {unit ? "は、条番号のあとの単位の字がない。" : "が指す先がない。"}
+        {unit ? "は、条番号のあとに単位の字がありません。" : "が指す先がありません。"}
       </p>
       <dl className="mt-3 grid gap-x-3 gap-y-2 text-base sm:grid-cols-[7rem_1fr]">
         <dt className={term}>条文</dt>
@@ -125,7 +125,7 @@ function Overlap({ warning }: { warning: Warning }) {
         <span className="font-medium">{provision(warning.Source)}</span> が{" "}
         <span className="font-medium">{warning.Targets.map(provision).join("と")}</span> を読み替える句のうち
         2 つの引用が、条文の「{warning.Quoted}
-        」で一部だけ重なる。左から読むか右から読むかで、読み替えたあとの文が変わる。
+        」で一部だけ重なります。左から読むか右から読むかで、読み替えたあとの文が変わります。
       </p>
       <dl className="mt-3 grid gap-x-3 gap-y-2 text-base sm:grid-cols-[7rem_1fr]">
         <dt className={term}>重なる句</dt>
@@ -144,10 +144,10 @@ function Numbering({ warning }: { warning: Warning }) {
     warning.Status === "duplicate-paragraph" ? article(warning.Source.Article) : provision(warning.Source);
   const what =
     warning.Status === "duplicate-paragraph"
-      ? `第${warning.Quoted}項が 2 つある。`
+      ? `第${warning.Quoted}項が 2 つあります。`
       : warning.Status === "duplicate-item"
-        ? `第${warning.Quoted.replaceAll("_", "の")}号が 2 つある。`
-        : `号の番号が第${(warning.Actual ?? "").replace("after item ", "")}号の次に第${warning.Quoted}号へ飛ぶ。`;
+        ? `第${warning.Quoted.replaceAll("_", "の")}号が 2 つあります。`
+        : `号の番号が第${(warning.Actual ?? "").replace("after item ", "")}号の次に第${warning.Quoted}号へ飛んでいます。`;
   return (
     <>
       <p className={lead}>
@@ -167,8 +167,8 @@ function Toc({ warning }: { warning: Warning }) {
     <>
       <p className={lead}>
         {warning.Status === "toc-malformed"
-          ? "目次の条の範囲に「第」のない条番号がある。"
-          : "目次が書く条の範囲の外に、この章や節の条がある。"}
+          ? "目次に書かれた条の範囲に、「第」のない条番号があります。"
+          : "目次に書かれた条の範囲の外に、この章や節の条があります。"}
       </p>
       <dl className="mt-3 grid gap-x-3 gap-y-2 text-base sm:grid-cols-[7rem_1fr]">
         <dt className={term}>目次</dt>
@@ -193,7 +193,7 @@ function Words({ warning }: { warning: Warning }) {
       case "referenced-term":
         return (
           <>
-            {here} の「{warning.Quoted}」が指す第{actual}項に、この語がない。
+            {here} の「{warning.Quoted}」が指す第{actual}項に、この語がありません。
           </>
         );
       case "brackets":
@@ -205,25 +205,26 @@ function Words({ warning }: { warning: Warning }) {
       case "spelling":
         return (
           <>
-            {here} の「{warning.Quoted}」は、同じ法令のほかの箇所と表記が違う。
+            {here} の「{warning.Quoted}」は、同じ法令のほかの箇所と表記が違います。
           </>
         );
       case "unused-definition":
         return (
           <>
-            {here} が定義する「{warning.Quoted}」が、定義のほかに出てこない。
+            {here} が定義する「{warning.Quoted}」が、定義の箇所のほかに出てきません。
           </>
         );
       case "near-term":
         return (
           <>
-            {here} の「{warning.Quoted}」は、定義された語「{actual}」と 1 字違う。
+            {here} の「{warning.Quoted}」は、定義された語「{actual}」と 1 字違います。
           </>
         );
       default:
         return (
           <>
-            {article(actual)} が「この条において」と定義する「{warning.Quoted}」が、{here} で使われている。
+            {article(actual)} で「この条において」と定義された「{warning.Quoted}」が、{here}{" "}
+            で使われています。
           </>
         );
     }

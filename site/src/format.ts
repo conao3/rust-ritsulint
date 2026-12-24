@@ -18,11 +18,11 @@ export function actual(text: string): string {
   if (items !== null) {
     const [, num, paragraph, count, position] = items;
     const where = `${article(num ?? "")}第${paragraph}項は${count}号まで`;
-    return position === undefined ? where : `${where}。この参照は${position}番目の号にある`;
+    return position === undefined ? `${where}です` : `${where}で、この参照は${position}番目の号にあります`;
   }
   const paragraphs = /^(\S*): (\d+) paragraphs$/.exec(text);
   if (paragraphs !== null) {
-    return `${article(paragraphs[1] ?? "")}は${paragraphs[2]}項まで`;
+    return `${article(paragraphs[1] ?? "")}は${paragraphs[2]}項までです`;
   }
   return text;
 }
@@ -30,10 +30,10 @@ export function actual(text: string): string {
 export function bracket(text: string): string {
   const open = /^(.) not closed$/.exec(text);
   if (open !== null) {
-    return `「${open[1]}」が閉じていない`;
+    return `「${open[1]}」が閉じていません`;
   }
   const close = /^(.) without (.)$/.exec(text);
-  return close === null ? text : `「${close[1]}」に対応する「${close[2]}」がない`;
+  return close === null ? text : `「${close[1]}」に対応する「${close[2]}」がありません`;
 }
 
 /** The state of the controls as the query string writes it: `c`, `rule`, `kind` and `q`. */

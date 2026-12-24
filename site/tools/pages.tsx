@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 
 import {
   type Confidence,
+  type Provision,
   type Warning,
+  article,
   confidenceLabel,
   confidenceNote,
   originText,
@@ -107,6 +109,10 @@ function Quote({ law, label, quotation }: { law: Law; label: string; quotation?:
   );
 }
 
+/** A target whose paragraph does not exist is shown with its article. */
+const targetLabel = (warning: Warning, target: Provision, quotation?: Quotation) =>
+  `${warning.Rule === "relative-ref" ? "参照先" : "引用先"}の${quotation?.Anchor.includes("-Pr_") ? provision(target) : article(target.Article)}の条文`;
+
 function Finding({ law, warning }: { law: Law; warning: Warning }) {
   const source = law.Provisions[`${warning.Id}/source`];
   const target = law.Provisions[`${warning.Id}/target`];
@@ -136,7 +142,7 @@ function Finding({ law, warning }: { law: Law; warning: Warning }) {
       </div>
       {warning.Rule !== "toc-range" && <Quote law={law} label={`${where}の条文`} quotation={source} />}
       {first !== undefined && (
-        <Quote law={law} label={`引用先の${provision(first)}の条文`} quotation={target} />
+        <Quote law={law} label={targetLabel(warning, first, target)} quotation={target} />
       )}
       {elsewhere.length > 0 && !isConfirmed(warning) && (
         <p className="mt-3 text-base leading-7">
@@ -171,7 +177,7 @@ function Facts({ law }: { law: Law }) {
         {day(law.Enforced)}施行{law.AmendedBy !== null && <LawText> ({law.AmendedBy}による改正)</LawText>}
       </a>,
     ],
-    ["本則の構成", law.Articles > 0 ? `${law.Articles} 条` : "条に分かれていない"],
+    ["本則の構成", law.Articles > 0 ? `${law.Articles} 条` : "条に分かれていません"],
     [
       "章立て",
       law.Divisions.length > 0 ? (
@@ -219,7 +225,7 @@ export function LawPage({ page, law }: { page: Page; law: Law }) {
         {day(snapshotDate)}時点で施行されている本則を 13 種類のルールで検査した結果、
         <strong>{law.warnings.length} 件</strong>の警告が出ました。
         {law.confirmed
-          ? "このうち次の箇所は、条文を読んで食い違いを確認しています。"
+          ? `${law.warnings.every(isConfirmed) ? "" : "このうち"}次の箇所は、条文を読んで食い違いを確認しています。`
           : high > 0
             ? `このうち ${high} 件は番号や目次など条文の構造だけで決まる食い違いで、残りは誤検出を含みます。`
             : "いずれも機械による判定で、誤検出を含みます。主な内容は次のとおりです。"}
@@ -305,7 +311,8 @@ export function LawPage({ page, law }: { page: Page; law: Law }) {
         <a href={eGov(law)} className={link}>
           e-Gov 法令検索の<LawText>{law.title}</LawText>
         </a>{" "}
-        ({day(law.Enforced)}施行の版) から引用しています。長い条文は警告に関係する部分の前後を省略しました。
+        ({day(law.Enforced)}施行の版)
+        から引用しています。長い条文は、警告に関係する部分の前後を省略しています。
         <a href={`https://laws.e-gov.go.jp/law/${law.LawId}`} className={link}>
           現行の条文
         </a>
