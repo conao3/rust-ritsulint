@@ -1,9 +1,9 @@
 use serde::Serialize;
 
 use crate::generated::ritsulint_api as core;
-use crate::law::Law;
+use crate::law::{Law, ParagraphRef};
 use crate::read_as::{
-    Clause, ClauseResult, Confidence, Provision, Rule, Status, Warning, warning_id,
+    Clause, ClauseResult, Confidence, Provision, Rule, Status, Warning, WarningIds,
 };
 
 pub const RULE: Rule = Rule::ReadAsOverlap;
@@ -55,6 +55,7 @@ pub struct Group {
 }
 
 struct Pending<'a> {
+    at: ParagraphRef,
     source: &'a Provision,
     target: &'a Provision,
     clauses: Vec<(String, String)>,
@@ -119,7 +120,7 @@ pub fn check(law: &Law, clauses: &[Clause]) -> (Counts, Vec<Warning>, Vec<Group>
             let pair = (quoted.clone(), c.replacement.clone());
             match pending
                 .iter_mut()
-                .find(|p| p.source == &c.source && p.target == target)
+                .find(|p| p.at == c.at && p.target == target)
             {
                 Some(p) => {
                     if !p.clauses.contains(&pair) {
@@ -127,6 +128,7 @@ pub fn check(law: &Law, clauses: &[Clause]) -> (Counts, Vec<Warning>, Vec<Group>
                     }
                 }
                 None => pending.push(Pending {
+                    at: c.at,
                     source: &c.source,
                     target,
                     clauses: vec![pair],
@@ -135,6 +137,7 @@ pub fn check(law: &Law, clauses: &[Clause]) -> (Counts, Vec<Warning>, Vec<Group>
         }
     }
     let mut counts = Counts::default();
+    let mut ids = WarningIds::default();
     let mut warnings = Vec::new();
     let mut groups = Vec::new();
     for p in pending {
@@ -185,7 +188,7 @@ pub fn check(law: &Law, clauses: &[Clause]) -> (Counts, Vec<Warning>, Vec<Group>
             };
             let targets = vec![p.target.clone()];
             warnings.push(Warning {
-                id: warning_id(RULE, &law.law_id, p.source, "", &targets, &quoted, 0),
+                id: ids.next(RULE, &law.law_id, p.source, "", &targets, &quoted),
                 rule: RULE,
                 status: Status::Direction,
                 law_id: law.law_id.clone(),

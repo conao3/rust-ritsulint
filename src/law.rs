@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
+use std::num::NonZeroU64;
 use std::path::Path;
 
 use roxmltree::{Document, Node};
@@ -12,7 +13,8 @@ pub struct Item {
 
 #[derive(Debug)]
 pub struct Paragraph {
-    pub num: u64,
+    /// The `Num` attribute, or `None` for a paragraph without a number.
+    pub num: Option<NonZeroU64>,
     pub text: String,
     /// The text without numbers, titles, captions, tables, figures and forms.
     pub prose: String,
@@ -121,7 +123,7 @@ fn paragraphs_of(node: Node) -> Vec<Paragraph> {
     node.children()
         .filter(|n| n.has_tag_name("Paragraph"))
         .map(|p| Paragraph {
-            num: p.attribute("Num").and_then(|n| n.parse().ok()).unwrap_or(0),
+            num: p.attribute("Num").and_then(|n| n.parse().ok()),
             text: text_of(p),
             prose: prose_of(p),
             items: p
@@ -303,9 +305,25 @@ impl Law {
     }
 }
 
+/// The place of a paragraph in a law. It tells apart paragraphs that have the same number or none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ParagraphRef {
+    pub article: usize,
+    pub paragraph: usize,
+}
+
 impl Article {
+    /// The paragraph with this number. A paragraph without a number is not found by 0.
     pub fn paragraph(&self, num: u64) -> Option<&Paragraph> {
-        self.paragraphs.iter().find(|p| p.num == num)
+        let num = NonZeroU64::new(num)?;
+        self.paragraphs.iter().find(|p| p.num == Some(num))
+    }
+}
+
+impl Paragraph {
+    /// The number as reports write it: 0 for a paragraph without one.
+    pub fn number(&self) -> u64 {
+        self.num.map_or(0, NonZeroU64::get)
     }
 }
 

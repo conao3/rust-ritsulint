@@ -1,16 +1,3 @@
-mod check;
-mod external;
-mod findings;
-mod generated;
-mod history;
-mod law;
-mod read_as;
-mod reading;
-mod relative_ref;
-mod structure;
-mod terms;
-mod text;
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, BufWriter, Write};
@@ -20,8 +7,9 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
-use law::Law;
-use read_as::{Clause, Confidence, Counts, Rule, Warning};
+use ritsulint::law::{Law, LawError};
+use ritsulint::read_as::{self, Clause, Confidence, Counts, Rule, Warning};
+use ritsulint::{check, external, findings, history, reading};
 
 const EXIT_USAGE: u8 = 252;
 const EXIT_INPUT: u8 = 254;
@@ -32,6 +20,8 @@ enum Output {
     Json,
     Text,
     Table,
+    /// The data file of the site (`corpus check-corpus` only)
+    SiteJson,
 }
 
 #[derive(Parser)]
@@ -41,10 +31,6 @@ enum Output {
     about = "A linter for Japanese statutes (e-Gov law XML)"
 )]
 struct Cli {
-    #[arg(long, global = true, value_enum, default_value = "json")]
-    output: Output,
-    #[arg(long, global = true)]
-    debug: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -84,6 +70,8 @@ enum HistoryCommand {
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct Origins {
+    /// The revisions that could not be read. An origin of their laws may be of an earlier revision.
+    unreadable: Vec<String>,
     origins: Vec<history::Origin>,
 }
 
@@ -125,6 +113,83 @@ fn parse_revision_name(name: &str) -> Option<(&str, &str)> {
     Some((law_id, date))
 }
 
+/// Whether a text has the form of an e-Gov law ID: the era and year in three digits, the kind of
+/// law in capitals and the number, which can hold a capital (`326CO0000000319`,
+/// `322M4000094A001`, `321CONSTITUTION`).
+fn is_law_id(s: &str) -> bool {
+    let Some((year, rest)) = s.split_at_checked(3) else {
+        return false;
+    };
+    year.bytes().all(|b| b.is_ascii_digit())
+        && rest.starts_with(|c: char| c.is_ascii_uppercase())
+        && rest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_uppercase())
+}
+
+/// The law and revision IDs given on the command line for a file, in place of its name.
+struct Identity {
+    law_id: Option<String>,
+    revision_id: Option<String>,
+}
+
+impl Identity {
+    fn new(
+        file: &Path,
+        law_id: Option<String>,
+        revision_id: Option<String>,
+    ) -> Result<Self, (u8, String)> {
+        if let Some(id) = law_id.as_deref().filter(|id| !is_law_id(id)) {
+            return Err((
+                EXIT_USAGE,
+                format!("--law-id takes a law ID ({id} is not one)"),
+            ));
+        }
+        let Some(revision) = revision_id.as_deref() else {
+            let stem = file.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            let named = is_law_id(stem.split('_').next().unwrap_or(""));
+            if law_id.is_none() && !named {
+                eprintln!(
+                    "ritsulint: warning: the file name does not start with a law ID, so the warning IDs differ from those of corpus check-corpus; give --law-id or --revision-id"
+                );
+            }
+            return Ok(Self {
+                law_id,
+                revision_id,
+            });
+        };
+        let Some((of, _)) = parse_revision_name(revision).filter(|(id, _)| is_law_id(id)) else {
+            return Err((
+                EXIT_USAGE,
+                format!(
+                    "--revision-id takes <law id>_<YYYYMMDD>_<amendment id> ({revision} is not one)"
+                ),
+            ));
+        };
+        if law_id.as_deref().is_some_and(|id| id != of) {
+            return Err((
+                EXIT_USAGE,
+                format!("--revision-id {revision} is not a revision of --law-id"),
+            ));
+        }
+        Ok(Self {
+            law_id: Some(of.to_string()),
+            revision_id,
+        })
+    }
+
+    fn load(&self, file: &Path) -> Result<Law, LawError> {
+        let mut law = Law::from_file(file)?;
+        if let Some(id) = &self.law_id {
+            law.law_id.clone_from(id);
+        }
+        if let Some(id) = &self.revision_id {
+            law.revision_id.clone_from(id);
+        }
+        Ok(law)
+    }
+}
+
 fn all_revisions(xml_dir: &Path, as_of: &str) -> Result<BTreeMap<String, Vec<PathBuf>>, String> {
     let mut keyed: Vec<(String, String, String)> = Vec::new();
     let entries = fs::read_dir(xml_dir).map_err(|e| format!("{}: {e}", xml_dir.display()))?;
@@ -160,8 +225,6 @@ fn valid_date(as_of: &str) -> Result<(), (u8, String)> {
     Ok(())
 }
 
-const RULES: [Rule; Rule::ALL.len()] = Rule::ALL;
-
 #[derive(Args)]
 struct CheckOptions {
     /// Report only this rule (repeat to include several)
@@ -173,11 +236,16 @@ struct CheckOptions {
     /// Exit with status 1 if any reported warnings remain
     #[arg(long)]
     fail_on_warnings: bool,
+    /// The format of the report
+    #[arg(long, value_enum, default_value = "json")]
+    output: Output,
+    /// Add every read-as clause to the JSON report
+    #[arg(long)]
+    debug: bool,
 }
 
 impl CheckOptions {
     fn includes(&self, warning: &Warning) -> bool {
-        debug_assert!(RULES.contains(&warning.rule));
         (self.rules.is_empty() || self.rules.contains(&warning.rule))
             && self
                 .min_confidence
@@ -191,6 +259,12 @@ enum LawCommand {
     CheckLaw {
         #[arg(long)]
         xml_file: PathBuf,
+        /// The law ID (326CO0000000319), for a file whose name does not give it
+        #[arg(long)]
+        law_id: Option<String>,
+        /// The revision ID (<law id>_<YYYYMMDD>_<amendment id>), for a file whose name is not it
+        #[arg(long)]
+        revision_id: Option<String>,
         #[command(flatten)]
         options: CheckOptions,
     },
@@ -268,6 +342,92 @@ fn revision_files(xml_dir: &Path, as_of: &str) -> Result<Vec<PathBuf>, String> {
         .collect())
 }
 
+/// The warnings as `site/data/warnings.json` has them.
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct SiteReport<'a> {
+    generator: Generator,
+    as_of: String,
+    laws: u64,
+    laws_without_articles: u64,
+    counts: &'a Counts,
+    external_checked: u64,
+    readings: &'a reading::Counts,
+    warnings: Vec<SiteWarning<'a>>,
+}
+
+/// The crate that gave the warnings.
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Generator {
+    version: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct SiteWarning<'a> {
+    id: &'a str,
+    rule: Rule,
+    status: read_as::Status,
+    law_id: &'a str,
+    law_title: &'a str,
+    source: &'a read_as::Provision,
+    scope: &'a str,
+    targets: &'a [read_as::Provision],
+    quoted: &'a str,
+    nearest: &'a str,
+    confidence: Confidence,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    context: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    actual: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    target_law_id: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    target_law_title: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replacement: Option<&'a str>,
+}
+
+impl<'a> SiteReport<'a> {
+    /// `as_of` is a valid date as YYYYMMDD.
+    fn new(report: &'a Report, as_of: &str) -> Self {
+        Self {
+            generator: Generator {
+                version: env!("CARGO_PKG_VERSION"),
+            },
+            as_of: format!("{}-{}-{}", &as_of[..4], &as_of[4..6], &as_of[6..]),
+            laws: report.laws,
+            laws_without_articles: report.laws_without_articles,
+            counts: &report.counts,
+            external_checked: report.external_checked,
+            readings: &report.readings,
+            warnings: report
+                .warnings
+                .iter()
+                .map(|w| SiteWarning {
+                    id: &w.id,
+                    rule: w.rule,
+                    status: w.status,
+                    law_id: &w.law_id,
+                    law_title: &w.law_title,
+                    source: &w.source,
+                    scope: &w.scope,
+                    targets: &w.targets,
+                    quoted: &w.quoted,
+                    nearest: &w.nearest,
+                    confidence: w.confidence,
+                    context: &w.context,
+                    actual: &w.actual,
+                    target_law_id: &w.target_law_id,
+                    target_law_title: &w.target_law_title,
+                    replacement: (w.rule == reading::RULE).then_some(w.replacement.as_str()),
+                })
+                .collect(),
+        }
+    }
+}
+
 const MAX_UNREADABLE_PREVIEW: usize = 5;
 
 fn warn_unreadable(unreadable: &[String]) {
@@ -322,7 +482,39 @@ fn escape_table_cell(s: &str) -> String {
     out
 }
 
-fn check_files(files: &[PathBuf], debug: bool, corpus: bool) -> Report {
+/// A value on one line of the text report, where tabs separate the columns.
+fn text_field(s: &str) -> String {
+    s.replace(['\t', '\r', '\n'], " ")
+}
+
+/// What a warning is about and what the law has, in two columns: the words before `中` and the
+/// nearest text for the rules on quoted words, the words around and what stands there for others.
+fn described(w: &Warning) -> (&str, &str) {
+    match w.rule {
+        Rule::ReadAsQuote | Rule::ReadAsQuoteExternal => (&w.scope, &w.nearest),
+        _ => (&w.context, &w.actual),
+    }
+}
+
+/// One line on the warnings of a report, for the formats that do not hold the counts.
+fn summary(report: &Report) -> String {
+    let count = |c: Confidence| report.warnings.iter().filter(|w| w.confidence == c).count();
+    format!(
+        "{} warning(s) in {} law(s) read: {} high, {} medium, {} low",
+        report.warnings.len(),
+        report.laws,
+        count(Confidence::High),
+        count(Confidence::Medium),
+        count(Confidence::Low)
+    )
+}
+
+fn check_files(
+    files: &[PathBuf],
+    load: impl Fn(&Path) -> Result<Law, LawError>,
+    debug: bool,
+    corpus: bool,
+) -> Report {
     let mut report = Report {
         laws: 0,
         laws_without_articles: 0,
@@ -339,7 +531,7 @@ fn check_files(files: &[PathBuf], debug: bool, corpus: bool) -> Report {
     let mut index = external::Index::default();
     let mut pending = Vec::new();
     for file in files {
-        match Law::from_file(file) {
+        match load(file) {
             Ok(law) => {
                 report.laws += 1;
                 if law.articles.iter().all(|a| a.num.is_empty()) {
@@ -372,8 +564,18 @@ fn check_files(files: &[PathBuf], debug: bool, corpus: bool) -> Report {
     report
 }
 
-fn write_report(report: &Report, output: Output, out: &mut impl Write) -> io::Result<()> {
+fn write_report(
+    report: &Report,
+    output: Output,
+    as_of: &str,
+    out: &mut impl Write,
+) -> io::Result<()> {
     match output {
+        Output::SiteJson => writeln!(
+            out,
+            "{}",
+            serde_json::to_string(&SiteReport::new(report, as_of)).expect("the report serializes")
+        )?,
         Output::Json => writeln!(
             out,
             "{}",
@@ -381,40 +583,45 @@ fn write_report(report: &Report, output: Output, out: &mut impl Write) -> io::Re
         )?,
         Output::Text => {
             for w in &report.warnings {
+                let (about, has) = described(w);
                 writeln!(
                     out,
-                    "{}\t{}\t{}\t{}\t{}/{}\t{}\t{}\t{}",
+                    "{}\t{}\t{}\t{}\t{}/{}\t{}\t{}\t{}\t{}",
                     w.id,
                     w.rule,
                     w.status,
-                    w.law_id,
-                    w.source.article,
+                    text_field(&w.law_id),
+                    text_field(&w.source.article),
                     w.source.paragraph,
-                    w.scope,
-                    w.quoted,
-                    w.nearest
+                    text_field(about),
+                    text_field(&w.quoted),
+                    text_field(has),
+                    w.confidence
                 )?;
             }
         }
         Output::Table => {
             writeln!(
                 out,
-                "| Id | Status | Law | Source | Scope | Quoted | Nearest |"
+                "| Id | Rule | Status | Confidence | Law | Source | Scope or context | Quoted | Nearest or actual |"
             )?;
-            writeln!(out, "|---|---|---|---|---|---|---|")?;
+            writeln!(out, "|---|---|---|---|---|---|---|---|---|")?;
             for w in &report.warnings {
+                let (about, has) = described(w);
                 writeln!(
                     out,
-                    "| {} | {} | {} ({}) | {}/{} | {} | {} | {} |",
+                    "| {} | {} | {} | {} | {} ({}) | {}/{} | {} | {} | {} |",
                     escape_table_cell(&w.id),
-                    escape_table_cell(w.status.as_str()),
+                    w.rule,
+                    w.status,
+                    w.confidence,
                     escape_table_cell(&w.law_title),
                     escape_table_cell(&w.law_id),
                     escape_table_cell(&w.source.article),
                     w.source.paragraph,
-                    escape_table_cell(&w.scope),
+                    escape_table_cell(about),
                     escape_table_cell(&w.quoted),
-                    escape_table_cell(&w.nearest)
+                    escape_table_cell(has)
                 )?;
             }
         }
@@ -422,8 +629,10 @@ fn write_report(report: &Report, output: Output, out: &mut impl Write) -> io::Re
     Ok(())
 }
 
-fn print_report(report: &Report, output: Output) -> Result<(), (u8, String)> {
-    write_stdout(|out| write_report(report, output, out))
+/// The exit code of a command that read a directory: that some law could not be read is told
+/// apart from success after the report on the others is written.
+fn exit_code(unreadable: &[String]) -> u8 {
+    if unreadable.is_empty() { 0 } else { EXIT_INPUT }
 }
 
 fn run(cli: Cli) -> Result<u8, (u8, String)> {
@@ -442,7 +651,11 @@ fn run(cli: Cli) -> Result<u8, (u8, String)> {
             return Err((EXIT_INPUT, detail));
         }
         warn_unreadable(&unreadable);
-        let origins = Origins { origins };
+        let code = exit_code(&unreadable);
+        let origins = Origins {
+            unreadable,
+            origins,
+        };
         write_stdout(|out| {
             writeln!(
                 out,
@@ -450,7 +663,7 @@ fn run(cli: Cli) -> Result<u8, (u8, String)> {
                 serde_json::to_string_pretty(&origins).expect("the origins serialize")
             )
         })?;
-        return Ok(0);
+        return Ok(code);
     }
     if let Command::Corpus {
         command: CorpusCommand::WriteFindings { xml_dir, as_of },
@@ -480,13 +693,28 @@ fn run(cli: Cli) -> Result<u8, (u8, String)> {
         }
         warn_unreadable(&unreadable);
         write_stdout(|out| write!(out, "{}{}{}", findings::HEADER, body, findings::FOOTER))?;
-        return Ok(0);
+        return Ok(exit_code(&unreadable));
     }
     let corpus = matches!(cli.command, Command::Corpus { .. });
-    let (files, options) = match cli.command {
+    let (files, identity, as_of, options) = match cli.command {
         Command::Law {
-            command: LawCommand::CheckLaw { xml_file, options },
-        } => (vec![xml_file], options),
+            command:
+                LawCommand::CheckLaw {
+                    xml_file,
+                    law_id,
+                    revision_id,
+                    options,
+                },
+        } => {
+            if matches!(options.output, Output::SiteJson) {
+                return Err((
+                    EXIT_USAGE,
+                    "--output site-json is a format of corpus check-corpus".to_string(),
+                ));
+            }
+            let identity = Identity::new(&xml_file, law_id, revision_id)?;
+            (vec![xml_file], identity, String::new(), options)
+        }
         Command::Corpus {
             command:
                 CorpusCommand::CheckCorpus {
@@ -496,17 +724,19 @@ fn run(cli: Cli) -> Result<u8, (u8, String)> {
                 },
         } => {
             valid_date(&as_of)?;
-            (
-                revision_files(&xml_dir, &as_of).map_err(|e| (EXIT_INPUT, e))?,
-                options,
-            )
+            let files = revision_files(&xml_dir, &as_of).map_err(|e| (EXIT_INPUT, e))?;
+            let identity = Identity {
+                law_id: None,
+                revision_id: None,
+            };
+            (files, identity, as_of, options)
         }
         Command::History { .. }
         | Command::Corpus {
             command: CorpusCommand::WriteFindings { .. },
         } => unreachable!("handled above"),
     };
-    let mut report = check_files(&files, cli.debug, corpus);
+    let mut report = check_files(&files, |file| identity.load(file), options.debug, corpus);
     if report.laws == 0 {
         let detail = report
             .unreadable
@@ -522,12 +752,18 @@ fn run(cli: Cli) -> Result<u8, (u8, String)> {
     for w in &report.warnings {
         *report.rules.entry(w.rule.as_str().to_string()).or_default() += 1;
     }
-    print_report(&report, cli.output)?;
-    Ok(if options.fail_on_warnings && !report.warnings.is_empty() {
-        EXIT_FOUND
-    } else {
-        0
-    })
+    write_stdout(|out| write_report(&report, options.output, &as_of, out))?;
+    if matches!(options.output, Output::Text | Output::Table) {
+        eprintln!("ritsulint: {}", summary(&report));
+    }
+    let code = exit_code(&report.unreadable);
+    Ok(
+        if code == 0 && options.fail_on_warnings && !report.warnings.is_empty() {
+            EXIT_FOUND
+        } else {
+            code
+        },
+    )
 }
 
 fn main() -> ExitCode {
@@ -627,6 +863,23 @@ mod tests {
     }
 
     #[test]
+    fn is_law_id_takes_the_ids_of_e_gov() {
+        for id in ["326CO0000000319", "322M4000094A001", "321CONSTITUTION"] {
+            assert!(is_law_id(id), "{id}");
+        }
+        for text in [
+            "",
+            "law",
+            "326",
+            "3260000000319",
+            "326CO0000000319_20240401",
+            "条例1",
+        ] {
+            assert!(!is_law_id(text), "{text}");
+        }
+    }
+
+    #[test]
     fn valid_date_validates_calendar_dates() {
         assert!(valid_date("20261117").is_ok());
         assert!(valid_date("20240229").is_ok());
@@ -722,7 +975,7 @@ mod tests {
             reading_groups: Vec::new(),
         };
         let mut buf = Vec::new();
-        write_report(&report, Output::Table, &mut buf).expect("table writes");
+        write_report(&report, Output::Table, "", &mut buf).expect("table writes");
         let rendered = String::from_utf8(buf).expect("UTF-8 table");
         let lines: Vec<&str> = rendered.lines().collect();
         assert_eq!(lines.len(), 3);
@@ -740,8 +993,9 @@ mod tests {
             }
             count
         };
-        assert_eq!(unescaped_pipes(lines[0]), 8);
-        assert_eq!(unescaped_pipes(lines[2]), 8);
+        assert_eq!(unescaped_pipes(lines[0]), 10);
+        assert_eq!(unescaped_pipes(lines[2]), 10);
+        assert!(lines[2].contains("| read-as-quote | absent | high |"));
         assert!(lines[2].contains("甲\\|乙 丙"));
         assert!(lines[2].contains("第一条 第二項"));
     }

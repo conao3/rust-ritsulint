@@ -102,14 +102,17 @@ The rules read the main provisions. A law whose main provisions are paragraphs w
 
 `corpus check-corpus` reads the directory the e-Gov [bulk download](https://laws.e-gov.go.jp/bulkdownload/) unpacks (`<law id>_<enforcement date>_<amendment id>/<same name>.xml`) and checks, of each law, the latest revision enforced on or before `--as-of`.
 
-- `--output json|text|table` selects the format (default `json`). Keys are in PascalCase.
+- `law check-law` and `corpus check-corpus` take `--output json|text|table` (default `json`). Keys are in PascalCase.
+  - `text` has one line per warning with the columns ID, rule, status, law ID, source, scope or context, quoted words, nearest text or actual, and confidence, separated by tabs. `table` is a Markdown table with the same columns, and the title of the law. The sixth column is `Scope` and the eighth `Nearest` for the 2 read-as rules on quoted words, and `Context` and `Actual` for the other 11 rules.
+  - Both write one line with the number of warnings by confidence to stderr.
+  - `corpus check-corpus --output site-json` writes the data file of the site.
 - On `law check-law` and `corpus check-corpus`, repeat `--rule RULE` to report only the listed rules, or use `--min-confidence low|medium|high` to report warnings at or above that confidence. The filters can be combined.
 - The filters affect `Warnings`, totals by rule (`Rules`), and `--fail-on-warnings`. They do not change which checks run, their diagnostic counts, debug clauses, or warning IDs.
 - `--fail-on-warnings` makes the exit code 1 when there is a warning in the report.
-- `--debug` adds `Clauses` to the JSON: every read-as clause with its source, the words before 中, the resolved provisions, the quoted words, the replacement and the result (`present`, `absent`, `other-paragraph`, `no-paragraph`, `no-article`, `external`, `unsupported`).
-- Exit codes: 0 success, 1 warnings found with `--fail-on-warnings`, 252 wrong command line, 254 unreadable input.
+- `--debug`, on the same 2 commands, adds `Clauses` to the JSON: every read-as clause with its source, the words before 中, the resolved provisions, the quoted words, the replacement and the result (`present`, `absent`, `other-paragraph`, `no-paragraph`, `no-article`, `external`, `unsupported`).
+- Exit codes: 0 success, 1 warnings found with `--fail-on-warnings`, 252 wrong command line, 254 unreadable input. A command that reads a directory gives 254 when any XML in it is unreadable, after it writes the report on the others. `Unreadable` lists the files in the output of `corpus check-corpus` and `history list-origins`.
 
-Each warning has an `Id` computed from the rule, the law, the paragraph it stands in, the words before `中` (the `Status` for rules other than the read-as ones), the provisions it resolves to, the quoted words and the number of equal warnings before it in the paragraph. The revision isn't part of it, so the warnings an amendment introduced are the IDs present in the output for the later revision and absent from the earlier one. The e-Gov API serves the XML of each revision (`https://laws.e-gov.go.jp/api/2/law_file/xml/<revision id>`); the bulk download holds the current and the not yet enforced revisions only.
+Each warning has an `Id` computed from the rule, the law, the paragraph it stands in, the words before `中` (the `Status` for rules other than the read-as ones), the provisions it resolves to, the quoted words and the number of warnings before it in the law that agree in all of these. The revision isn't part of it, so the warnings an amendment introduced are the IDs present in the output for the later revision and absent from the earlier one. The e-Gov API serves the XML of each revision (`https://laws.e-gov.go.jp/api/2/law_file/xml/<revision id>`); the bulk download holds the current and the not yet enforced revisions only.
 
 ```sh
 ritsulint law check-law --xml-file 326CO0000000319_20240401_505AC0000000063.xml | jq -r '.Warnings[].Id' | sort > before
@@ -119,11 +122,31 @@ comm -13 before after
 
 For the Immigration Control Act this prints 1 ID: the amendment enforced on 2024-06-10 rewrote `但し` in article 41 as `ただし` and left the quotation in article 13 paragraph 7 as it was.
 
+The law ID and the revision ID come from the file name. For a file with another name, give them:
+
+```sh
+ritsulint law check-law --xml-file law.xml --law-id 326CO0000000319
+ritsulint law check-law --xml-file law.xml --revision-id 326CO0000000319_20240610_505AC0000000056
+```
+
+The warning IDs are then those of `corpus check-corpus` and of the site. Without either option, `law check-law` warns on stderr when the file name does not start with a law ID.
+
+### Library
+
+The crate is also a library. `Law::from_xml` reads a law, `check_law` runs every rule that needs one law only, and `CHECKS` lists the checks with the rules of each.
+
+```rust
+let law = ritsulint::Law::from_xml(&xml, "326CO0000000319_20240610_505AC0000000056")?;
+for warning in ritsulint::check_law(&law).warnings {
+    println!("{} {}", warning.id, warning.rule);
+}
+```
+
 ## How it's built
 
 The rules that read a provision are written in Lean 4 (`lean/Ritsulint/Core.lean`): kanji numerals, splitting a paragraph into read-as clauses, and resolving the words before `中` to provisions. `lean/Ritsulint/Test.lean` states what these functions return on provisions as they are written, and the Lean kernel checks each statement when the package is built. [leanfran](https://github.com/conao3/lean-leanfran) compiles the Lean code to the Rust module in `src/generated/`.
 
-`lean/Ritsulint/Properties.lean` proves properties of the compiled functions for every input: `parseKansuji` reads every number from 1 to 9,999 back from its kanji numeral, `unquote` keeps a text without quotations as it is and reads a quotation as one `〓`, and `stripParens` keeps a text without parentheses as it is and drops a parenthesized remark. `audit/` runs [leanassay](https://github.com/conao3/lean-leanassay) on these functions: it breaks each one in small ways, and `make audit` fails when a broken version satisfies every theorem about it.
+`lean/Ritsulint/Properties.lean` proves properties of the compiled functions for every input: `parseKansuji` reads every number from 1 to 9,999 back from its kanji numeral, `unquote` keeps a text without quotations as it is and reads a quotation as one `〓`, and `stripParens` keeps a text without parentheses as it is and drops a parenthesized remark. A text read as a number gives one from 1 to 9,999, and a unit after the same or a smaller unit (`十十`, `十百`) is not read as a number. Every reference that `relativeRefs` gives is a stretch of the text. A clause `…中「A」とあるのは「B」` is read with `A` and `B` as written. `audit/` runs [leanassay](https://github.com/conao3/lean-leanassay) on these functions: it breaks each one in small ways, and `make audit` fails when a broken version satisfies every theorem about it.
 
 Rust reads the XML, looks up the provisions, compares the text and prints the report.
 
@@ -144,7 +167,7 @@ It holds for all clauses and all texts. `swap_differs` proves that two clauses e
 
 **On the laws.** Of the provisions read under two or more clauses of one paragraph (4,854 as of 2026-11-17), 4,602 are independent, so replacing clause by clause gives the text read at once. In 219 the two readings differ, and 12 get a `read-as-overlap` warning. `make corpus-check` requires that no independent provision reads differently, which checks the generated Rust against the theorem on every law.
 
-**The audit.** `make audit` uses leanassay to test the theorems against changes to `starts`, `pick`, `segs`, `applyAll`, `applySeq`, `rightToLeft`, `noStart`, `clean`, `step` and `independentRev`. The theorems refute all 54 read-as mutants that typecheck. The full audit reports 203 mutants, with 137 killed, 11 equivalent, 55 that fail to typecheck, zero holes, zero untested mutants and zero timeouts. [Pinned leanassay revision](https://github.com/conao3/lean-leanassay/tree/da091b2d76c449ecb2894de1e7f9650c5a2edb0f)
+**The audit.** `make audit` uses leanassay to test the theorems against changes to `starts`, `pick`, `segs`, `applyAll`, `applySeq`, `rightToLeft`, `noStart`, `clean`, `step` and `independentRev`. The theorems refute all 54 read-as mutants that typecheck. The full audit reports 303 mutants, with 186 killed, 30 equivalent, 87 that fail to typecheck, zero holes, zero untested mutants and zero timeouts. [Pinned leanassay revision](https://github.com/conao3/lean-leanassay/tree/da091b2d76c449ecb2894de1e7f9650c5a2edb0f)
 
 **Certificates.** `lean/Ritsulint/Findings.lean` has one kernel-checked computation for each high-confidence `read-as-quote` warning whose quoted words are absent from a provision the law has (36 for 35 warnings): the clause, applied to the text the linter took for the provision, leaves it as it is. A certificate is about the lists written in it. Which law and provision they come from is in its comment. `make findings CORPUS=path/to/xml AS_OF=20261117` writes the file.
 
@@ -165,12 +188,15 @@ nix develop --command make check
 nix develop --command make audit
 nix develop --command make check-generated
 nix build
+nix develop --command make corpus-check-reduced
 nix develop --command make corpus-check CORPUS=path/to/xml AS_OF=20261117
 ```
 
 `make check` builds the Lean package with warnings treated as errors. It then runs leankeel on `lean/Ritsulint.lean` and `lean/Ritsulint/`. The rules in `leankeel.toml` deny `sorry`, custom axioms, dependencies on nonstandard axioms, `unsafe` declarations, `@[extern]` and `@[implemented_by]`. CI runs the same check. [leankeel](https://github.com/conao3/rust-leankeel)
 
-`make corpus-check` runs the linter over a local copy of the bulk download and requires a high-confidence warning for every rule and law listed in `tests/corpus-expected.txt`, and that no provision with independent read-as clauses reads differently one after another and at once.
+`make check` runs `fmt-check`, `lint` and `test`, and `test` runs `lean-build`, `leankeel` and `cargo-test`. Each is a target of its own.
+
+`make corpus-check` runs the linter over a local copy of the bulk download and requires a high-confidence warning for every rule and law listed in `tests/corpus-expected.txt`, and that no provision with independent read-as clauses reads differently one after another and at once. `make corpus-check-reduced` runs the same over the laws of the two lists, which `tests/corpus/laws.tar.xz` holds as of 2026-11-17 ([source and license](tests/corpus/README.md)). CI runs it.
 
 ## Site
 
@@ -183,7 +209,7 @@ nix develop --command make site-check
 gh workflow run deploy.yml -R conao3/rust-ritsulint --ref master
 ```
 
-`make site-data` writes `site/data/warnings.json` and `make site-origins` writes `site/data/origins.json`. Dispatching `deploy.yml` checks `site/` on `master` and updates the `deploy` branch that Cloudflare Workers Builds serves. For a direct local deploy, run `nix develop --command make site-deploy` with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+`make site-data` writes `site/data/warnings.json`, with the crate version and a digest of `src/` in `Generator`, and `make site-origins` writes `site/data/origins.json`. `make site-data-check`, which `make site-check` includes, requires that the data files agree with each other, and warns when `src/` has changed since `warnings.json` was written. Dispatching `deploy.yml` checks `site/` on `master` and updates the `deploy` branch that Cloudflare Workers Builds serves. For a direct local deploy, run `nix develop --command make site-deploy` with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 
 ### Tools site
 
@@ -216,7 +242,7 @@ Maintainers can publish a patch release from `master` with GitHub CLI using crat
 gh workflow run release.yml --repo conao3/rust-ritsulint --ref master -f version_bump=patch
 ```
 
-Use `minor` or `major` for larger version bumps. The workflow updates Cargo and Nix,
+Use `minor` or `major` for larger version bumps. The workflow requires a successful CI run of the commit on `master`. It updates Cargo and Nix,
 pushes the commit and annotated tag together, publishes the crate and creates a GitHub Release.
 
 ## License

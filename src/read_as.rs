@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt;
 
 use clap::{ValueEnum, builder::PossibleValue};
@@ -6,7 +7,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::generated::ritsulint_api as core;
-use crate::law::{Article, Law};
+use crate::law::{Article, Law, ParagraphRef};
 
 #[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq, Hash)]
 #[serde(rename_all = "kebab-case")]
@@ -118,6 +119,16 @@ pub enum Confidence {
     Low,
     Medium,
     High,
+}
+
+impl fmt::Display for Confidence {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        })
+    }
 }
 
 #[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -241,6 +252,9 @@ pub struct Clause {
     pub quoted: String,
     pub replacement: String,
     pub result: ClauseResult,
+    /// The paragraph the clause stands in.
+    #[serde(skip)]
+    pub at: ParagraphRef,
 }
 
 #[derive(Debug, Default, Serialize, Clone)]
@@ -447,7 +461,7 @@ fn names_article(scope: &str) -> bool {
         .any(|w| w[1] == '条' && KANSUJI.contains(w[0]))
 }
 
-pub fn warning_id(
+fn warning_id(
     rule: Rule,
     law_id: &str,
     source: &Provision,
@@ -481,10 +495,41 @@ pub fn warning_id(
         .collect()
 }
 
+/// The IDs of the warnings of one law. Warnings that agree in every part of the ID are told apart
+/// by the number of equal ones before them in the law, so that paragraphs with the same number, or
+/// with none, give distinct IDs.
+#[derive(Default)]
+pub struct WarningIds {
+    given: HashMap<String, usize>,
+}
+
+impl WarningIds {
+    pub fn next(
+        &mut self,
+        rule: Rule,
+        law_id: &str,
+        source: &Provision,
+        scope: &str,
+        targets: &[Provision],
+        quoted: &str,
+    ) -> String {
+        let first = warning_id(rule, law_id, source, scope, targets, quoted, 0);
+        let given = self.given.entry(first.clone()).or_default();
+        let occurrence = *given;
+        *given += 1;
+        if occurrence == 0 {
+            first
+        } else {
+            warning_id(rule, law_id, source, scope, targets, quoted, occurrence)
+        }
+    }
+}
+
 /// A warning of a rule that names no provision: the words it is about, the words around them
-/// and what the law has. `occurrence` tells apart warnings with the same source and words.
+/// and what the law has.
 #[allow(clippy::too_many_arguments)]
 pub fn plain(
+    ids: &mut WarningIds,
     law: &Law,
     rule: Rule,
     status: Status,
@@ -493,18 +538,9 @@ pub fn plain(
     quoted: String,
     context: String,
     actual: String,
-    occurrence: usize,
 ) -> Warning {
     Warning {
-        id: warning_id(
-            rule,
-            &law.law_id,
-            &source,
-            status.as_str(),
-            &[],
-            &quoted,
-            occurrence,
-        ),
+        id: ids.next(rule, &law.law_id, &source, status.as_str(), &[], &quoted),
         rule,
         status,
         law_id: law.law_id.clone(),
@@ -561,11 +597,12 @@ fn check_article(
     index: usize,
     article: &Article,
     counts: &mut Counts,
+    ids: &mut WarningIds,
     out: &mut Vec<Warning>,
     clauses: &mut Vec<Clause>,
 ) {
     let (prev, next) = neighbors(law, index);
-    for paragraph in &article.paragraphs {
+    for (position, paragraph) in article.paragraphs.iter().enumerate() {
         if !paragraph.text.contains("とあるのは") {
             continue;
         }
@@ -577,7 +614,11 @@ fn check_article(
         }
         let source = Provision {
             article: article.num.clone(),
-            paragraph: paragraph.num,
+            paragraph: paragraph.number(),
+        };
+        let at = ParagraphRef {
+            article: index,
+            paragraph: position,
         };
         let first = out.len();
         let mut external_block = false;
@@ -587,7 +628,7 @@ fn check_article(
             &article.num,
             prev,
             next,
-            Nat::from(paragraph.num),
+            Nat::from(paragraph.number()),
         );
         for f in findings {
             counts.clauses += 1;
@@ -613,6 +654,7 @@ fn check_article(
                         quoted: f.quoted,
                         replacement: f.replacement,
                         result,
+                        at,
                     });
                     continue;
                 }
@@ -643,6 +685,7 @@ fn check_article(
                     quoted: f.quoted,
                     replacement: f.replacement,
                     result: ClauseResult::External,
+                    at,
                 });
                 continue;
             }
@@ -654,6 +697,7 @@ fn check_article(
                 quoted: f.quoted.clone(),
                 replacement: f.replacement.clone(),
                 result: best.clause_result(),
+                at,
             });
             match best {
                 Status::Present => {
@@ -681,23 +725,7 @@ fn check_article(
             };
             counts.warnings += 1;
             out.push(Warning {
-                id: {
-                    let occurrence = out[first..]
-                        .iter()
-                        .filter(|w| {
-                            w.scope == f.scope && w.targets == targets && w.quoted == f.quoted
-                        })
-                        .count();
-                    warning_id(
-                        RULE,
-                        &law.law_id,
-                        &source,
-                        &f.scope,
-                        &targets,
-                        &f.quoted,
-                        occurrence,
-                    )
-                },
+                id: ids.next(RULE, &law.law_id, &source, &f.scope, &targets, &f.quoted),
                 rule: RULE,
                 status: best,
                 law_id: law.law_id.clone(),
@@ -733,8 +761,17 @@ pub fn check(law: &Law) -> (Counts, Vec<Warning>, Vec<Clause>) {
     let mut counts = Counts::default();
     let mut out = Vec::new();
     let mut clauses = Vec::new();
+    let mut ids = WarningIds::default();
     for (index, article) in law.articles.iter().enumerate() {
-        check_article(law, index, article, &mut counts, &mut out, &mut clauses);
+        check_article(
+            law,
+            index,
+            article,
+            &mut counts,
+            &mut ids,
+            &mut out,
+            &mut clauses,
+        );
     }
     (counts, out, clauses)
 }

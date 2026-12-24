@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { amendment, article, lawKind, originText, provision } from "./data";
+import { amendment, article, lawKind, originText, origins, provision, report } from "./data";
 import { compare } from "./diff";
 import {
   actual,
@@ -13,6 +13,19 @@ import {
   withHashConfidence,
   writeFilters,
 } from "./format";
+
+describe("data files", () => {
+  it("name the crate that gave the warnings", () => {
+    expect(report.Generator.Version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(report.Generator.Source).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it("give origins of warnings only, and distinct IDs", () => {
+    const ids = new Set(report.Warnings.map((w) => w.Id));
+    expect(ids.size).toBe(report.Warnings.length);
+    expect([...origins.keys()].filter((id) => !ids.has(id))).toEqual([]);
+  });
+});
 
 describe("diff.compare", () => {
   it("highlights differing characters and marks outside context", () => {

@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::law::Law;
-use crate::read_as::{Confidence, Provision, Rule, Status, Warning, plain};
+use crate::read_as::{Confidence, Provision, Rule, Status, Warning, WarningIds, plain};
 
 pub const NEAR_RULE: Rule = Rule::NearTerm;
 pub const SCOPE_RULE: Rule = Rule::DefinitionScope;
@@ -45,7 +45,7 @@ fn definitions(law: &Law) -> Vec<Definition> {
                     article: index,
                     source: Provision {
                         article: article.num.clone(),
-                        paragraph: paragraph.num,
+                        paragraph: paragraph.number(),
                     },
                 });
             }
@@ -155,12 +155,13 @@ pub fn check(law: &Law) -> Vec<Warning> {
         return Vec::new();
     }
     let mut out = Vec::new();
+    let mut ids = WarningIds::default();
     let defined: HashSet<String> = defs.iter().map(|d| d.term.clone()).collect();
     let mut starts = Vec::new();
     let mut main: Vec<char> = Vec::new();
     for article in &law.articles {
         for paragraph in &article.paragraphs {
-            starts.push((main.len(), article.num.clone(), paragraph.num));
+            starts.push((main.len(), article.num.clone(), paragraph.number()));
             main.extend(paragraph.prose.chars());
             main.push('\n');
         }
@@ -185,13 +186,8 @@ pub fn check(law: &Law) -> Vec<Warning> {
         {
             let length = word.chars().count();
             let source = locate(at);
-            let occurrence = out
-                .iter()
-                .filter(|w: &&Warning| {
-                    w.rule == NEAR_RULE && w.source == source && w.quoted == word
-                })
-                .count();
             out.push(plain(
+                &mut ids,
                 law,
                 NEAR_RULE,
                 Status::NearTerm,
@@ -200,13 +196,13 @@ pub fn check(law: &Law) -> Vec<Warning> {
                 word,
                 around(&main, at, length),
                 d.term.clone(),
-                occurrence,
             ));
         }
         let uses = law.full_text.matches(d.term.as_str()).count();
         let quoted = law.full_text.matches(&format!("「{}」", d.term)).count();
         if uses == quoted {
             out.push(plain(
+                &mut ids,
                 law,
                 UNUSED_RULE,
                 Status::UnusedDefinition,
@@ -215,7 +211,6 @@ pub fn check(law: &Law) -> Vec<Warning> {
                 d.term.clone(),
                 d.context.clone(),
                 String::new(),
-                0,
             ));
         }
     }
@@ -265,18 +260,18 @@ pub fn check(law: &Law) -> Vec<Warning> {
                 break;
             }
             let mut warning = plain(
+                &mut ids,
                 law,
                 SCOPE_RULE,
                 Status::DefinitionScope,
                 Confidence::Low,
                 Provision {
                     article: article.num.clone(),
-                    paragraph: paragraph.num,
+                    paragraph: paragraph.number(),
                 },
                 d.term.clone(),
                 around(&chars, at, term.len()),
                 d.source.article.clone(),
-                0,
             );
             warning.nearest = d.context.clone();
             out.push(warning);

@@ -5,7 +5,8 @@ use regex::Regex;
 
 use crate::generated::ritsulint_api as core;
 use crate::law::Law;
-use crate::read_as::{Confidence, Provision, Rule, Status, Warning, plain};
+use crate::read_as::{Confidence, Provision, Rule, Status, Warning, WarningIds, plain};
+use crate::relative_ref::deleted;
 
 pub const BRACKET_RULE: Rule = Rule::Brackets;
 pub const SPELLING_RULE: Rule = Rule::Spelling;
@@ -95,24 +96,42 @@ const GENERIC: [&str; 24] = [
     "行為", "事由", "区分", "割合", "事務", "業務", "権限", "範囲", "条件", "事業", "職員", "機関",
 ];
 
-fn snippet(text: &str, part: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let at = text.find(part).map_or(0, |b| text[..b].chars().count());
-    let from = at.saturating_sub(20);
-    let to = (at + part.chars().count() + 20).min(chars.len());
-    chars[from..to].iter().collect()
+/// The words around the part of a text that starts at the byte `start`.
+fn snippet(text: &str, start: usize, part: &str) -> String {
+    let before: Vec<char> = text[..start].chars().collect();
+    let head = before[before.len().saturating_sub(20)..].iter();
+    head.copied()
+        .chain(text[start..].chars().take(part.chars().count() + 20))
+        .collect()
+}
+
+/// The sentence that `before` ends in, from its start. A `。` inside parentheses ends a remark,
+/// not the sentence.
+fn sentence(before: &str) -> &str {
+    let mut depth = 0usize;
+    let mut start = 0;
+    for (i, c) in before.char_indices() {
+        match c {
+            '（' => depth += 1,
+            '）' => depth = depth.saturating_sub(1),
+            '。' if depth == 0 => start = i + c.len_utf8(),
+            _ => {}
+        }
+    }
+    &before[start..]
 }
 
 /// Brackets that do not pair in a paragraph, katakana words written with both a small and a
 /// large kana in one law, and `第N項に規定するX` where the paragraph named has no `X`.
 pub fn check(law: &Law) -> Vec<Warning> {
     let mut out = Vec::new();
+    let mut ids = WarningIds::default();
     let mut words: BTreeMap<String, BTreeMap<String, (usize, Provision, String)>> = BTreeMap::new();
     for (index, article) in law.articles.iter().enumerate() {
         for (position, paragraph) in article.paragraphs.iter().enumerate() {
             let source = Provision {
                 article: article.num.clone(),
-                paragraph: paragraph.num,
+                paragraph: paragraph.number(),
             };
             let chars: Vec<char> = paragraph.prose.chars().collect();
             if !paragraph.text.contains("とあるのは")
@@ -125,6 +144,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
                     (at.saturating_sub(11), at + 1)
                 };
                 out.push(plain(
+                    &mut ids,
                     law,
                     BRACKET_RULE,
                     Status::Unpaired,
@@ -135,7 +155,6 @@ pub fn check(law: &Law) -> Vec<Warning> {
                         .iter()
                         .collect(),
                     what,
-                    0,
                 ));
             }
             for m in KATAKANA.find_iter(&paragraph.prose) {
@@ -145,14 +164,19 @@ pub fn check(law: &Law) -> Vec<Warning> {
                     .entry(key)
                     .or_default()
                     .entry(word.to_string())
-                    .or_insert_with(|| (0, source.clone(), snippet(&paragraph.prose, word)));
+                    .or_insert_with(|| {
+                        (
+                            0,
+                            source.clone(),
+                            snippet(&paragraph.prose, m.start(), word),
+                        )
+                    });
                 entry.0 += 1;
             }
             if paragraph.text.contains("とあるのは") {
                 continue;
             }
             let prose = core::unquote(&paragraph.prose);
-            let mut occurrence = 0;
             for m in REFERENCED.captures_iter(&prose) {
                 let whole = m.get(0).expect("the match exists");
                 let before = &prose[..whole.start()];
@@ -164,10 +188,13 @@ pub fn check(law: &Law) -> Vec<Warning> {
                     (Some("前条"), n) if n > 0 => index
                         .checked_sub(1)
                         .and_then(|i| law.articles.get(i))
+                        .filter(|a| !deleted(a))
                         .and_then(|a| a.paragraph(n)),
-                    (Some("次条"), n) if n > 0 => {
-                        law.articles.get(index + 1).and_then(|a| a.paragraph(n))
-                    }
+                    (Some("次条"), n) if n > 0 => law
+                        .articles
+                        .get(index + 1)
+                        .filter(|a| !deleted(a))
+                        .and_then(|a| a.paragraph(n)),
                     (Some("同条"), n) if n > 0 => same_article(before)
                         .and_then(|key| law.article(&key))
                         .and_then(|a| a.paragraph(n)),
@@ -177,7 +204,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
                     (None, n) => {
                         let outside = ["条", "同項", "附則", "別表", "法", "令", "則"]
                             .iter()
-                            .any(|w| before.contains(w));
+                            .any(|w| sentence(before).contains(w));
                         if outside || before.ends_with('び') || before.ends_with('、') {
                             None
                         } else {
@@ -213,6 +240,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
                     continue;
                 }
                 let mut warning = plain(
+                    &mut ids,
                     law,
                     TERM_RULE,
                     Status::TermAbsent,
@@ -223,13 +251,11 @@ pub fn check(law: &Law) -> Vec<Warning> {
                     },
                     source.clone(),
                     whole.as_str().to_string(),
-                    snippet(&prose, whole.as_str()),
-                    target.num.to_string(),
-                    occurrence,
+                    snippet(&prose, whole.start(), whole.as_str()),
+                    target.number().to_string(),
                 );
                 warning.nearest = target.prose.chars().take(200).collect();
                 out.push(warning);
-                occurrence += 1;
             }
         }
     }
@@ -242,6 +268,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
         for (word, (n, source, context)) in forms {
             if *word != common {
                 out.push(plain(
+                    &mut ids,
                     law,
                     SPELLING_RULE,
                     Status::MixedKana,
@@ -250,7 +277,6 @@ pub fn check(law: &Law) -> Vec<Warning> {
                     word.clone(),
                     context.clone(),
                     format!("{common} ({} times), {word} ({n} times)", forms[&common].0),
-                    0,
                 ));
             }
         }
@@ -381,5 +407,42 @@ mod tests {
                 "前項に規定する特別徴収対象被保険者".to_string()
             )]
         );
+    }
+
+    #[test]
+    fn a_repeated_reference_gives_distinct_ids_with_its_own_context() {
+        let warnings = check(&law(&[&[
+            "書類を保存する。",
+            "甲は、前項に規定する特定個人情報ファイルを出す。乙は、前項に規定する特定個人情報ファイルを受け取る。丙は、前項に規定する特定施設設置届出を行う。",
+        ]]));
+        assert_eq!(warnings.len(), 3);
+        assert_ne!(warnings[0].id, warnings[1].id);
+        assert!(warnings[0].context.starts_with("甲は"));
+        assert!(warnings[1].context.contains("受け取る"));
+        // Another reference before it does not change the ID of a warning.
+        let alone = check(&law(&[&[
+            "書類を保存する。",
+            "丙は、前項に規定する特定施設設置届出を行う。",
+        ]]));
+        assert_eq!(alone[0].id, warnings[2].id);
+    }
+
+    #[test]
+    fn a_law_named_in_an_earlier_sentence_does_not_hide_a_reference() {
+        let first = "書類を保存する。";
+        let reference = "第一項に規定する特定個人情報ファイルを提出する。";
+        let earlier = format!("会社法の規定による。{reference}");
+        assert_eq!(found(&[&[first, &earlier]]).len(), 1);
+        let remark = format!("会社法（商法を含む。以下同じ。）{reference}");
+        assert!(found(&[&[first, &remark]]).is_empty());
+    }
+
+    #[test]
+    fn a_deleted_article_is_not_searched_for_a_term() {
+        let deleted: [&[&str]; 2] = [
+            &["削除"],
+            &["前条第一項に規定する特定個人情報ファイルを提出する。"],
+        ];
+        assert!(found(&deleted).is_empty());
     }
 }

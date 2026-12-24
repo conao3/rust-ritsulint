@@ -13,6 +13,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  actions-lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require actions.lock to match the workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh extension install github/gh-actions-lock --pin v0.4.0
+          gh actions-lock --verify
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -24,4 +38,5 @@ jobs:
       - run: nix develop --command make check
       - run: nix develop --command make check-generated
       - run: nix build
+      - run: nix develop --command make corpus-check-reduced
       - run: nix develop --command make site-check

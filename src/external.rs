@@ -8,7 +8,7 @@ use regex::Regex;
 use crate::generated::ritsulint_api as core;
 use crate::law::Law;
 use crate::read_as::{
-    Confidence, Provision, Rule, Status, Warning, nearest, similarity, status_of, warning_id,
+    Confidence, Provision, Rule, Status, Warning, WarningIds, nearest, similarity, status_of,
 };
 
 pub const RULE: Rule = Rule::ReadAsQuoteExternal;
@@ -124,7 +124,7 @@ pub fn collect(law: &Law) -> Vec<Pending> {
                     law_title: law.title.clone(),
                     source: Provision {
                         article: article.num.clone(),
-                        paragraph: paragraph.num,
+                        paragraph: paragraph.number(),
                     },
                     same: name == "同条" || SAME_LAW.iter().any(|s| name.ends_with(s)),
                     law_num: m
@@ -220,6 +220,7 @@ pub fn check(
     let mut laws: HashMap<String, Option<Law>> = HashMap::new();
     let mut counts = Counts::default();
     let mut out: Vec<Warning> = Vec::new();
+    let mut ids = WarningIds::default();
     let mut last: Option<(usize, String, String, Option<String>)> = None;
     for p in pending {
         let previous = last
@@ -282,24 +283,14 @@ pub fn check(
             .map(|a| nearest(&a.text, &p.quoted))
             .unwrap_or_default();
         let targets = vec![target];
-        let occurrence = out
-            .iter()
-            .filter(|w| {
-                w.law_id == p.law_id
-                    && w.source == p.source
-                    && w.scope == p.scope
-                    && w.quoted == p.quoted
-            })
-            .count();
         out.push(Warning {
-            id: warning_id(
+            id: ids.next(
                 RULE,
                 &p.law_id,
                 &p.source,
                 &format!("{}\u{1f}{}", p.scope, target_law),
                 &targets,
                 &p.quoted,
-                occurrence,
             ),
             rule: RULE,
             status,

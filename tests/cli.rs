@@ -130,7 +130,7 @@ fn corpus_and_history_and_error_paths_work_end_to_end() {
         ])
         .output()
         .unwrap();
-    assert!(out.status.success());
+    assert_eq!(out.status.code(), Some(254));
     assert!(String::from_utf8_lossy(&out.stderr).contains("failed to read 1 law XML"));
     let rep = report(&out);
     assert_eq!(rep["Laws"], 2);
@@ -154,7 +154,7 @@ fn corpus_and_history_and_error_paths_work_end_to_end() {
         ])
         .output()
         .unwrap();
-    assert!(wf.status.success());
+    assert_eq!(wf.status.code(), Some(254));
     assert!(String::from_utf8_lossy(&wf.stdout).contains("theorem finding_"));
 
     let empty = TempCorpus::new("empty");
@@ -187,9 +187,10 @@ fn corpus_and_history_and_error_paths_work_end_to_end() {
         ])
         .output()
         .unwrap();
-    assert!(ho.status.success());
+    assert_eq!(ho.status.code(), Some(254));
     assert!(String::from_utf8_lossy(&ho.stderr).contains("failed to read 1 law XML"));
     let hj: Value = serde_json::from_slice(&ho.stdout).unwrap();
+    assert_eq!(hj["Unreadable"].as_array().unwrap().len(), 1);
     let arr = hj["Origins"].as_array().unwrap();
     assert!(arr.iter().any(|o| o["Kind"] == "target-changed"));
     assert!(arr.iter().any(|o| o["Kind"] == "introduced"));
@@ -249,4 +250,97 @@ fn corpus_and_history_and_error_paths_work_end_to_end() {
     let closed = child.wait_with_output().unwrap();
     assert_eq!(closed.status.code(), Some(0));
     assert!(!String::from_utf8_lossy(&closed.stderr).contains("panicked"));
+}
+
+fn run(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_ritsulint"))
+        .args(args)
+        .output()
+        .expect("ritsulint runs")
+}
+
+#[test]
+fn text_and_table_show_every_rule_and_a_summary() {
+    let text = check(&["--output", "text"]);
+    assert!(text.status.success());
+    let stdout = String::from_utf8(text.stdout).unwrap();
+    let rows: Vec<Vec<&str>> = stdout.lines().map(|l| l.split('\t').collect()).collect();
+    assert_eq!(rows.len(), 3);
+    for row in &rows {
+        assert_eq!(row.len(), 9);
+        assert!(!row[5].is_empty(), "{row:?}");
+        assert!(["high", "medium", "low"].contains(&row[8]));
+    }
+    assert!(
+        String::from_utf8_lossy(&text.stderr)
+            .contains("ritsulint: 3 warning(s) in 1 law(s) read: 1 high, 1 medium, 1 low")
+    );
+    let table = check(&["--output", "table"]);
+    let stdout = String::from_utf8(table.stdout).unwrap();
+    assert!(stdout.starts_with("| Id | Rule | Status | Confidence |"));
+    assert!(stdout.contains("| missing-unit | missing-unit | high |"));
+    let json = check(&[]);
+    assert!(!String::from_utf8_lossy(&json.stderr).contains("warning(s)"));
+}
+
+#[test]
+fn report_options_belong_to_the_check_commands() {
+    let dir = TempCorpus::new("options");
+    let at = ["--xml-dir", dir.s(), "--as-of", "20261117"];
+    for command in [["history", "list-origins"], ["corpus", "write-findings"]] {
+        for option in [&["--output", "json"][..], &["--debug"][..]] {
+            let output = run(&[&command[..], &at[..], option].concat());
+            assert_eq!(output.status.code(), Some(252), "{command:?} {option:?}");
+            assert!(output.stdout.is_empty());
+        }
+    }
+    let output = check(&["--output", "site-json"]);
+    assert_eq!(output.status.code(), Some(252));
+}
+
+#[test]
+fn ids_given_for_a_file_make_its_warning_ids_those_of_the_corpus() {
+    let revision = "999AC0000000001_20260101_000000000000000";
+    let corpus = TempCorpus::new("identity");
+    let xml = fs::read_to_string(FIXTURE).unwrap();
+    corpus.write_rev(revision, &xml);
+    let site = run(&[
+        "corpus",
+        "check-corpus",
+        "--xml-dir",
+        corpus.s(),
+        "--as-of",
+        "20261117",
+        "--output",
+        "site-json",
+    ]);
+    assert!(site.status.success());
+    let site = report(&site);
+    assert_eq!(site["AsOf"], "2026-11-17");
+    assert_eq!(site["Generator"]["Version"], env!("CARGO_PKG_VERSION"));
+    let ids = |report: &Value| -> Vec<String> {
+        let warnings = report["Warnings"].as_array().unwrap().iter();
+        warnings
+            .map(|w| w["Id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    for option in [["--law-id", "999AC0000000001"], ["--revision-id", revision]] {
+        let output = check(&option);
+        assert!(output.stderr.is_empty());
+        assert_eq!(ids(&report(&output)), ids(&site));
+    }
+    let named = report(&check(&["--revision-id", revision]));
+    assert_eq!(named["Warnings"][0]["LawRevisionId"], revision);
+
+    let unnamed = check(&[]);
+    assert!(unnamed.status.success());
+    assert!(String::from_utf8_lossy(&unnamed.stderr).contains("--law-id"));
+    assert_ne!(ids(&report(&unnamed)), ids(&site));
+    for wrong in [
+        &["--law-id", "law"][..],
+        &["--revision-id", "999AC0000000001"][..],
+        &["--law-id", "999AC0000000002", "--revision-id", revision][..],
+    ] {
+        assert_eq!(check(wrong).status.code(), Some(252), "{wrong:?}");
+    }
 }

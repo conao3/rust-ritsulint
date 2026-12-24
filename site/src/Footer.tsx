@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Link } from "react-aria-components";
 
+import { report } from "./data";
+
 const focusRing = "outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-blue-600";
 
 function Icon({ children, size = 14 }: { children: ReactNode; size?: number }) {
@@ -192,6 +194,10 @@ export function Footer({ icon = "/icon.jpg" }: { icon?: string }) {
                 </li>
               ))}
             </ul>
+            <p className="text-xs leading-5 text-stone-500 dark:text-stone-400">
+              ritsulint {report.Generator.Version} の検査結果 (基準日 {report.AsOf}、ソースの識別子{" "}
+              {report.Generator.Source})
+            </p>
           </div>
         </div>
       </div>

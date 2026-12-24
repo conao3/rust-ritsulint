@@ -39,13 +39,15 @@ def isKansuji (c : Char) : Bool :=
   (kansujiDigit? c).isSome || (kansujiUnit? c).isSome
 
 /-- One step of reading a kanji numeral. The state is the total so far and a digit that still
-waits for its unit. Two digits in a row are not a numeral. -/
+waits for its unit. Two digits in a row are not a numeral, and neither is a unit after the same or
+a smaller one (`十十`, `十百`): the total so far has to be a multiple of ten times the unit. -/
 def kansujiStep (st : Nat × Nat) (c : Char) : Option (Nat × Nat) :=
   match kansujiDigit? c with
   | some d => if st.2 = 0 then some (st.1, d) else none
   | none =>
     match kansujiUnit? c with
-    | some u => some (st.1 + (if st.2 = 0 then 1 else st.2) * u, 0)
+    | some u =>
+      if st.1 % (10 * u) = 0 then some (st.1 + (if st.2 = 0 then 1 else st.2) * u, 0) else none
     | none => none
 
 /-- The number a kanji numeral below 10,000 writes, or `none` for anything else. -/
@@ -165,7 +167,8 @@ provisions of the law it stands in. -/
 def lawish (c : Char) : Bool :=
   c = '法' || c = '令' || c = '則' || c = '程' || c = '範' || c = '約' || c = '款' || c = '旧'
 
-/-- Where a paragraph stands: its article, the articles before and after, its number. -/
+/-- Where a paragraph stands: its article, the articles before and after, its number (0 for a
+paragraph without one). -/
 structure Context where
   article : String
   prevArticle : String
@@ -198,7 +201,8 @@ def refStep (ctx : Context) (s : RefState) : Tok → Option RefState
   | .samePara => s.current.map fun t => s.start t
   | .prevPara =>
     if ctx.paragraph ≤ 1 then none else some (s.start ⟨ctx.article, ctx.paragraph - 1⟩)
-  | .nextPara => some (s.start ⟨ctx.article, ctx.paragraph + 1⟩)
+  | .nextPara =>
+    if ctx.paragraph = 0 then none else some (s.start ⟨ctx.article, ctx.paragraph + 1⟩)
   | .para n =>
     match s.openRef with
     | some t =>
@@ -421,7 +425,8 @@ def analyzeStep (ctx : Context) (s : AnalyzeState) (c : RawClause) : AnalyzeStat
 
 /-- The read-as clauses of a paragraph, in the order they are written, with the provisions each
 names. `article`, `prevArticle` and `nextArticle` are `Num` attributes (`""` when there is no
-such article) and `paragraph` is the number of the paragraph the text is taken from. -/
+such article) and `paragraph` is the number of the paragraph the text is taken from (0 when it has
+none). -/
 def analyze (text article prevArticle nextArticle : String) (paragraph : Nat) : List Finding :=
   let ctx : Context := ⟨article, prevArticle, nextArticle, paragraph⟩
   ((rawClauses text.toList).foldl (analyzeStep ctx) ⟨[], false, false, []⟩).out.reverse

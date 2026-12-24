@@ -2,13 +2,15 @@ use std::collections::HashSet;
 
 use crate::generated::ritsulint_api as core;
 use crate::law::Law;
-use crate::read_as::{Confidence, Provision, Rule, Status, Warning, warning_id};
+use crate::read_as::{Confidence, Provision, Rule, Status, Warning, WarningIds};
 
 pub const NUMBER_RULE: Rule = Rule::Numbering;
 pub const TOC_RULE: Rule = Rule::TocRange;
 
 type Key = Vec<u64>;
 
+/// The first and last number that the `Num` attribute of an article or item stands for
+/// (`1:3` for `第一号から第三号まで`).
 fn key(num: &str) -> Option<(Key, Key)> {
     let part = |s: &str| {
         s.split('_')
@@ -19,6 +21,18 @@ fn key(num: &str) -> Option<(Key, Key)> {
     let lo = part(ends.next()?)?;
     let hi = ends.next().and_then(part).unwrap_or_else(|| lo.clone());
     Some((lo, hi))
+}
+
+/// How many provisions a `Num` attribute stands for: 3 for `1:3` and `2_2:2_4`, 1 for `2_2`.
+pub(crate) fn width(num: &str) -> u64 {
+    let Some((lo, hi)) = key(num) else {
+        return 1;
+    };
+    let at = lo.iter().zip(&hi).take_while(|(a, b)| a == b).count();
+    match (lo.get(at), hi.get(at)) {
+        (Some(a), Some(b)) => b.saturating_sub(*a).saturating_add(1),
+        _ => 1,
+    }
 }
 
 fn kansuji(text: &str) -> Option<u64> {
@@ -97,14 +111,16 @@ pub fn check(law: &Law) -> Vec<Warning> {
         for paragraph in &article.paragraphs {
             let source = Provision {
                 article: article.num.clone(),
-                paragraph: paragraph.num,
+                paragraph: paragraph.number(),
             };
-            if !seen.insert(paragraph.num) {
+            if let Some(num) = paragraph.num
+                && !seen.insert(num)
+            {
                 found.push(Found {
                     rule: NUMBER_RULE,
                     status: Status::DuplicateParagraph,
                     source: source.clone(),
-                    quoted: paragraph.num.to_string(),
+                    quoted: num.to_string(),
                     context: paragraph.prose.chars().take(60).collect(),
                     actual: String::new(),
                 });
@@ -112,7 +128,7 @@ pub fn check(law: &Law) -> Vec<Warning> {
             let mut items = HashSet::new();
             let mut before: Option<Key> = None;
             for item in &paragraph.items {
-                if !items.insert(item.num.as_str()) {
+                if !item.num.is_empty() && !items.insert(item.num.as_str()) {
                     found.push(Found {
                         rule: NUMBER_RULE,
                         status: Status::DuplicateItem,
@@ -175,20 +191,16 @@ pub fn check(law: &Law) -> Vec<Warning> {
         }
     }
     let mut out: Vec<Warning> = Vec::new();
+    let mut ids = WarningIds::default();
     for f in found {
-        let occurrence = out
-            .iter()
-            .filter(|w| w.rule == f.rule && w.source == f.source && w.quoted == f.quoted)
-            .count();
         out.push(Warning {
-            id: warning_id(
+            id: ids.next(
                 f.rule,
                 &law.law_id,
                 &f.source,
                 f.status.as_str(),
                 &[],
                 &f.quoted,
-                occurrence,
             ),
             rule: f.rule,
             status: f.status,

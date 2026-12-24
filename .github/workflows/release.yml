@@ -27,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
+      actions: read
       contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -35,6 +36,16 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
             echo "::error::Dispatch the release workflow from $DEFAULT_BRANCH."
+            exit 1
+          fi
+      - name: Require a successful CI run of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f head_sha="$GITHUB_SHA" -f branch="$DEFAULT_BRANCH" -f event=push -f status=success --jq .total_count)
+          if [[ "$passed" == 0 ]]; then
+            echo "::error::CI has not succeeded for $GITHUB_SHA on $DEFAULT_BRANCH."
             exit 1
           fi
       - uses: actions/checkout@v7.0.1

@@ -17,6 +17,10 @@ example : parseKansuji "千九百四十七".toList = some 1947 := by decide
 example : parseKansuji "十".toList = some 10 := by decide
 example : parseKansuji "二三".toList = none := by decide
 example : parseKansuji [] = none := by decide
+example : parseKansuji "十十".toList = none := by decide
+example : parseKansuji "十百".toList = none := by decide
+example : parseKansuji "百二十百".toList = none := by decide
+example : parseKansuji "一千百".toList = some 1100 := by decide
 
 def targetsOf (text article prev next : String) (paragraph : Nat) : List (String × List Target) :=
   (analyze text article prev next paragraph).map fun f => (f.kind, f.targets)
@@ -45,6 +49,12 @@ example :
       "この場合において、届出については、第五十条の四第五項中「二通」とあるのは、「一通」と読み替えるものとする。"
       "50_7" "50_6" "50_8" 3
       = [("refs", [⟨"50_4", 5⟩])] := by
+  decide +kernel
+
+/-- `次項` in a paragraph without a number names no provision. -/
+example :
+    targetsOf "この場合において、次項中「甲」とあるのは「乙」と読み替える。" "1" "" "2" 0
+      = [("unsupported", [])] := by
   decide +kernel
 
 /-- A read-as of a provision that another read-as has already changed is left unresolved. -/

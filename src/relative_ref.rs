@@ -1,6 +1,7 @@
 use crate::generated::ritsulint_api as core;
 use crate::law::{Article, Law, Paragraph};
-use crate::read_as::{Confidence, Provision, Rule, Status, Warning, warning_id};
+use crate::read_as::{Confidence, Provision, Rule, Status, Warning, WarningIds};
+use crate::structure::width;
 
 pub const RULE: Rule = Rule::RelativeRef;
 pub const UNIT_RULE: Rule = Rule::MissingUnit;
@@ -9,7 +10,8 @@ const APPENDIX_WORDS: [&str; 9] = [
     "別表", "様式", "附則", "別記", "付録", "別図", "別紙", "付表", "告示",
 ];
 
-fn deleted(article: &Article) -> bool {
+/// Whether an article stands for deleted provisions.
+pub(crate) fn deleted(article: &Article) -> bool {
     article.num.contains(':') || article.text.ends_with("削除")
 }
 
@@ -140,12 +142,12 @@ fn paragraph_refs(
                 {
                     let target = Provision {
                         article: article.num.clone(),
-                        paragraph: before.num,
+                        paragraph: before.number(),
                     };
                     let actual = format!(
                         "{}/{}: {} items",
                         article.num,
-                        before.num,
+                        before.number(),
                         before.items.len()
                     );
                     push(RULE, Status::NoItem, Confidence::High, Some(target), actual);
@@ -176,13 +178,18 @@ fn paragraph_refs(
 }
 
 fn item_refs(article: &Article, paragraph: &Paragraph, out: &mut Vec<Found>) {
+    // An element can stand for several items (`Num="1:3"`), so the items before one are counted by
+    // what the elements stand for, not by the elements.
+    let mut before = 0u64;
     for (position, item) in paragraph.items.iter().enumerate() {
+        let items_before = before;
+        before = before.saturating_add(width(&item.num));
         let text = core::unquote(&item.sentence);
         let chars: Vec<char> = text.chars().collect();
         for r in core::relative_refs(&text) {
-            let (offset, length, count) = (nat(&r.offset), nat(&r.length), nat(&r.count));
+            let (offset, length, count) = (nat(&r.offset), nat(&r.length), nat(&r.count) as u64);
             let missing = match r.kind.as_str() {
-                "prev-items" => position < count,
+                "prev-items" => items_before < count,
                 "next-item" => position + 1 >= paragraph.items.len(),
                 _ => false,
             };
@@ -203,7 +210,7 @@ fn item_refs(article: &Article, paragraph: &Paragraph, out: &mut Vec<Found>) {
                     actual: format!(
                         "{}/{}: {} items, item {} of them",
                         article.num,
-                        paragraph.num,
+                        paragraph.number(),
                         paragraph.items.len(),
                         position + 1
                     ),
@@ -218,6 +225,7 @@ fn item_refs(article: &Article, paragraph: &Paragraph, out: &mut Vec<Found>) {
 /// with a read-as clause is not read.
 pub fn check(law: &Law) -> Vec<Warning> {
     let mut out = Vec::new();
+    let mut ids = WarningIds::default();
     for (index, article) in law.articles.iter().enumerate() {
         for (position, paragraph) in article.paragraphs.iter().enumerate() {
             if paragraph.text.contains("とあるのは") {
@@ -228,24 +236,18 @@ pub fn check(law: &Law) -> Vec<Warning> {
             item_refs(article, paragraph, &mut found);
             let source = Provision {
                 article: article.num.clone(),
-                paragraph: paragraph.num,
+                paragraph: paragraph.number(),
             };
-            let first = out.len();
             for f in found {
                 let targets: Vec<Provision> = f.target.into_iter().collect();
-                let occurrence = out[first..]
-                    .iter()
-                    .filter(|w: &&Warning| w.rule == f.rule && w.quoted == f.quoted)
-                    .count();
                 out.push(Warning {
-                    id: warning_id(
+                    id: ids.next(
                         f.rule,
                         &law.law_id,
                         &source,
                         f.status.as_str(),
                         &targets,
                         &f.quoted,
-                        occurrence,
                     ),
                     rule: f.rule,
                     status: f.status,
@@ -392,5 +394,35 @@ mod tests {
         let chars: Vec<char> = "前二項の規定".chars().collect();
         assert_eq!(snippet(&chars, usize::MAX, usize::MAX), "前二項の規定");
         assert!(snippet(&[], usize::MAX, usize::MAX).is_empty());
+    }
+
+    #[test]
+    fn an_element_for_several_items_counts_as_that_many() {
+        let paragraph = |items: &[(&str, &str)]| {
+            let items: String = items
+                .iter()
+                .map(|(num, text)| {
+                    format!("<Item Num=\"{num}\"><ItemSentence>{text}</ItemSentence></Item>")
+                })
+                .collect();
+            format!(
+                "<Article Num=\"1\"><Paragraph Num=\"1\"><ParagraphSentence>次のとおりとする。</ParagraphSentence>{items}</Paragraph></Article>"
+            )
+        };
+        let last = "前三号に掲げるもののほか、必要な事項";
+        assert!(found(&paragraph(&[("1:3", "削除"), ("4", last)])).is_empty());
+        assert!(
+            found(&paragraph(&[
+                ("1", "甲"),
+                ("2", "乙"),
+                ("2_2", "丙"),
+                ("3", last)
+            ]))
+            .is_empty()
+        );
+        assert!(found(&paragraph(&[("1", "甲"), ("1_2:1_3", "削除"), ("2", last)])).is_empty());
+        let short = found(&paragraph(&[("1:2", "削除"), ("3", last)]));
+        assert_eq!(short.len(), 1);
+        assert_eq!(short[0].2, Confidence::High);
     }
 }

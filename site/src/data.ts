@@ -37,7 +37,11 @@ export type Warning = {
   Replacement?: string;
 };
 
+/** The crate that gave the warnings: its version and the digest of its source. */
+type Generator = { Version: string; Source: string };
+
 type Report = {
+  Generator: Generator;
   AsOf: string;
   Laws: number;
   LawsWithoutArticles: number;
