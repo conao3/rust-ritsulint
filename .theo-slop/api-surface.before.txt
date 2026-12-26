@@ -1,0 +1,440 @@
+Rust public declarations and CLI help at ad0c5b2318ddb7f10fddbd3d93efc12f8f0f9a36
+Hidden modules serve the CLI. Signatures omit bodies and private fields.
+
+[src/lib.rs]
+pub mod check;
+pub mod law;
+pub mod read_as;
+pub mod reading;
+#[doc(hidden)]
+pub mod external;
+#[doc(hidden)]
+pub mod findings;
+#[doc(hidden)]
+pub mod history;
+pub use check::{CHECKS, Check, LocalFindings, law as check_law};
+pub use law::Law;
+pub use read_as::{Confidence, Provision, Rule, Status, Warning};
+
+[src/check.rs]
+#[derive(Debug, Default)]
+pub struct LocalFindings {
+    pub counts: Counts,
+    pub readings: reading::Counts,
+    pub warnings: Vec<Warning>,
+    pub clauses: Vec<Clause>,
+    pub reading_groups: Vec<reading::Group>,
+}
+pub trait Check: Sync {
+    /// The rules this check gives warnings of.
+    fn rules(&self) -> &'static [Rule];
+    /// Reads the law and adds what it finds.
+    fn run(&self, law: &Law, findings: &mut LocalFindings);
+}
+pub static CHECKS: [&dyn Check; 5]
+pub fn law(law: &Law) -> LocalFindings
+
+[src/law.rs]
+#[derive(Debug)]
+pub struct Item {
+    pub num: String,
+    pub sentence: String,
+}
+#[derive(Debug)]
+pub struct Paragraph {
+    pub num: Option<NonZeroU64>,
+    pub text: String,
+    pub prose: String,
+    pub items: Vec<Item>,
+}
+#[derive(Debug)]
+pub struct TocEntry {
+    pub label: String,
+    pub range: String,
+    pub body: Option<(String, String)>,
+}
+#[derive(Debug)]
+pub struct Article {
+    pub num: String,
+    pub text: String,
+    pub paragraphs: Vec<Paragraph>,
+}
+#[derive(Debug)]
+pub struct Law {
+    pub law_id: String,
+    pub revision_id: String,
+    pub title: String,
+    pub law_num: String,
+    pub toc: Vec<TocEntry>,
+    pub full_text: String,
+    pub articles: Vec<Article>,
+}
+#[derive(Debug)]
+pub struct LawError {
+    pub path: String,
+    pub message: String,
+}
+impl std::fmt::Display for LawError
+impl Law
+pub fn from_file(path: &Path) -> Result<Law, LawError>
+pub fn from_xml(source: &str, revision_id: &str) -> Result<Law, String>
+pub fn article(&self, num: &str) -> Option<&Article>
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ParagraphRef {
+    pub article: usize,
+    pub paragraph: usize,
+}
+impl Article
+pub fn paragraph(&self, num: u64) -> Option<&Paragraph>
+impl Paragraph
+pub fn number(&self) -> u64
+
+[src/read_as.rs]
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq, Hash)]
+#[serde(rename_all = "kebab-case")]
+pub enum Rule {
+    ReadAsQuote,
+    ReadAsQuoteExternal,
+    ReadAsOverlap,
+    RelativeRef,
+    MissingUnit,
+    Numbering,
+    TocRange,
+    ReferencedTerm,
+    Brackets,
+    Spelling,
+    UnusedDefinition,
+    NearTerm,
+    DefinitionScope,
+}
+impl Rule
+pub const ALL: [Self; 13]
+pub const fn as_str(self) -> &'static str
+impl fmt::Display for Rule
+impl ValueEnum for Rule
+pub const RULE: Rule
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+pub struct Provision {
+    pub article: String,
+    pub paragraph: u64,
+}
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Confidence {
+    Low,
+    Medium,
+    High,
+}
+impl fmt::Display for Confidence
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "kebab-case")]
+pub enum Status {
+    Present,
+    #[serde(rename = "present")]
+    PresentWithoutParentheses,
+    OtherParagraph,
+    Absent,
+    NoParagraph,
+    NoArticle,
+    Direction,
+    MissingUnit,
+    NoItem,
+    DuplicateParagraph,
+    DuplicateItem,
+    ItemGap,
+    TocMalformed,
+    TocRange,
+    Unpaired,
+    TermAbsent,
+    MixedKana,
+    NearTerm,
+    UnusedDefinition,
+    DefinitionScope,
+}
+impl Status
+pub const fn as_str(self) -> &'static str
+impl fmt::Display for Status
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClauseResult {
+    Present,
+    OtherParagraph,
+    Absent,
+    NoParagraph,
+    NoArticle,
+    External,
+    Unsupported,
+}
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "PascalCase")]
+pub struct Warning {
+    pub id: String,
+    pub rule: Rule,
+    pub status: Status,
+    pub law_id: String,
+    pub law_revision_id: String,
+    pub law_title: String,
+    pub source: Provision,
+    pub scope: String,
+    pub targets: Vec<Provision>,
+    pub quoted: String,
+    pub replacement: String,
+    pub nearest: String,
+    pub similarity: f64,
+    pub confidence: Confidence,
+    pub context: String,
+    pub actual: String,
+    pub target_law_id: String,
+    pub target_law_title: String,
+}
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "PascalCase")]
+pub struct Clause {
+    pub law_id: String,
+    pub source: Provision,
+    pub scope: String,
+    pub targets: Vec<Provision>,
+    pub quoted: String,
+    pub replacement: String,
+    pub result: ClauseResult,
+    pub at: ParagraphRef,
+}
+#[derive(Debug, Default, Serialize, Clone)]
+#[serde(rename_all = "PascalCase")]
+pub struct Counts {
+    pub clauses: u64,
+    pub checked: u64,
+    pub matched: u64,
+    pub matched_without_parentheses: u64,
+    pub external: u64,
+    pub unsupported: u64,
+    pub table_paragraphs: u64,
+    pub warnings: u64,
+}
+impl Counts
+pub fn add(&mut self, other: &Counts)
+#[derive(Default)]
+pub struct WarningIds {
+}
+impl WarningIds
+pub fn next( &mut self, rule: Rule, law_id: &str, source: &Provision, scope: &str, targets: &[Provision], quoted: &str, ) -> String
+pub fn plain( ids: &mut WarningIds, law: &Law, rule: Rule, status: Status, confidence: Confidence, source: Provision, quoted: String, context: String, actual: String, ) -> Warning
+pub fn check(law: &Law) -> (Counts, Vec<Warning>, Vec<Clause>)
+
+[src/reading.rs]
+pub const RULE: Rule
+#[derive(Debug, Default, Serialize, Clone)]
+#[serde(rename_all = "PascalCase")]
+pub struct Counts {
+    pub groups: u64,
+    pub several: u64,
+    pub finer_scope: u64,
+    pub independent: u64,
+    pub order_changes: u64,
+    pub direction_changes: u64,
+    pub independent_but_differs: u64,
+}
+impl Counts
+pub fn add(&mut self, other: &Counts)
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "PascalCase")]
+pub struct Group {
+    pub law_id: String,
+    pub source: Provision,
+    pub target: Provision,
+    pub clauses: Vec<(String, String)>,
+    pub order_changes: bool,
+    pub direction_changes: bool,
+}
+pub fn check(law: &Law, clauses: &[Clause]) -> (Counts, Vec<Warning>, Vec<Group>)
+
+[src/external.rs]
+pub const RULE: Rule
+pub struct Pending {
+}
+pub fn collect(law: &Law) -> Vec<Pending>
+#[derive(Default)]
+pub struct Index {
+    pub files: HashMap<String, PathBuf>,
+}
+impl Index
+pub fn add(&mut self, law: &Law, file: PathBuf)
+#[derive(Default)]
+pub struct Counts {
+    pub checked: u64,
+    pub matched: u64,
+}
+pub fn check( pending: &[Pending], index: &Index, mut load: impl FnMut(&str) -> Option<Law>, ) -> (Counts, Vec<Warning>)
+
+[src/history.rs]
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum OriginKind {
+    Oldest,
+    Enacted,
+    TargetChanged,
+    Renumbered,
+    ClauseNew,
+    WasUnchecked,
+    Introduced,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Origin {
+    pub id: String,
+    pub rule: Rule,
+    pub law_id: String,
+    pub first_revision_id: String,
+    pub kind: OriginKind,
+    pub revisions: usize,
+}
+pub fn origins(files: &BTreeMap<String, Vec<PathBuf>>) -> (u64, Vec<String>, Vec<Origin>)
+
+[src/findings.rs]
+pub fn certificates(law: &Law, warnings: &[Warning]) -> String
+pub const HEADER: &str
+pub const FOOTER: &str
+A linter for Japanese statutes (e-Gov law XML)
+
+Usage: ritsulint <COMMAND>
+
+Commands:
+  law      A single law
+  corpus   A directory of laws, as the e-Gov bulk download unpacks it
+  history  The revisions of laws, as the e-Gov API serves them
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+A single law
+
+Usage: ritsulint law <COMMAND>
+
+Commands:
+  check-law  Check one law XML file
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+Check one law XML file
+
+Usage: ritsulint law check-law [OPTIONS] --xml-file <XML_FILE>
+
+Options:
+      --xml-file <XML_FILE>
+
+
+      --law-id <LAW_ID>
+          The law ID (326CO0000000319), for a file whose name does not give it
+
+      --revision-id <REVISION_ID>
+          The revision ID (<law id>_<YYYYMMDD>_<amendment id>), for a file whose name is not it
+
+      --rule <RULES>
+          Report only this rule (repeat to include several)
+
+          [possible values: read-as-quote, read-as-quote-external, read-as-overlap, relative-ref, missing-unit, numbering, toc-range, referenced-term, brackets, spelling, unused-definition, near-term, definition-scope]
+
+      --min-confidence <MIN_CONFIDENCE>
+          Report warnings at this confidence or higher
+
+          [possible values: low, medium, high]
+
+      --fail-on-warnings
+          Exit with status 1 if any reported warnings remain
+
+      --output <OUTPUT>
+          The format of the report
+
+          Possible values:
+          - json
+          - text
+          - table
+          - site-json: The data file of the site (`corpus check-corpus` only)
+
+          [default: json]
+
+      --debug
+          Add every read-as clause to the JSON report
+
+  -h, --help
+          Print help (see a summary with '-h')
+A directory of laws, as the e-Gov bulk download unpacks it
+
+Usage: ritsulint corpus <COMMAND>
+
+Commands:
+  check-corpus    Check the revision of every law in force on a date
+  write-findings  Write the Lean certificates for the high-confidence read-as warnings
+  help            Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+Check the revision of every law in force on a date
+
+Usage: ritsulint corpus check-corpus [OPTIONS] --xml-dir <XML_DIR> --as-of <AS_OF>
+
+Options:
+      --xml-dir <XML_DIR>
+
+
+      --as-of <AS_OF>
+          The date as YYYYMMDD; of each law, the latest revision enforced on or before it
+
+      --rule <RULES>
+          Report only this rule (repeat to include several)
+
+          [possible values: read-as-quote, read-as-quote-external, read-as-overlap, relative-ref, missing-unit, numbering, toc-range, referenced-term, brackets, spelling, unused-definition, near-term, definition-scope]
+
+      --min-confidence <MIN_CONFIDENCE>
+          Report warnings at this confidence or higher
+
+          [possible values: low, medium, high]
+
+      --fail-on-warnings
+          Exit with status 1 if any reported warnings remain
+
+      --output <OUTPUT>
+          The format of the report
+
+          Possible values:
+          - json
+          - text
+          - table
+          - site-json: The data file of the site (`corpus check-corpus` only)
+
+          [default: json]
+
+      --debug
+          Add every read-as clause to the JSON report
+
+  -h, --help
+          Print help (see a summary with '-h')
+Write the Lean certificates for the high-confidence read-as warnings
+
+Usage: ritsulint corpus write-findings --xml-dir <XML_DIR> --as-of <AS_OF>
+
+Options:
+      --xml-dir <XML_DIR>
+      --as-of <AS_OF>      The date as YYYYMMDD; of each law, the latest revision enforced on or before it
+  -h, --help               Print help
+The revisions of laws, as the e-Gov API serves them
+
+Usage: ritsulint history <COMMAND>
+
+Commands:
+  list-origins  For each warning of the latest revision of every law, the revision it is given since
+  help          Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+For each warning of the latest revision of every law, the revision it is given since
+
+Usage: ritsulint history list-origins --xml-dir <XML_DIR> --as-of <AS_OF>
+
+Options:
+      --xml-dir <XML_DIR>  A directory with one `<revision>/<revision>.xml` for every revision of the laws
+      --as-of <AS_OF>      The date as YYYYMMDD; revisions enforced after it are left out
+  -h, --help               Print help

@@ -1,0 +1,72 @@
+{
+  "base": "ad0c5b2318ddb7f10fddbd3d93efc12f8f0f9a36",
+  "environment": "Codex Cloud Linux x86_64, 4 CPU quota, Rust 1.101.0, Node 24.22.3",
+  "timing": "Monotonic wall seconds including startup. Rust prebuilt with cargo test --locked --no-run. Site dependencies installed. Sequential runs.",
+  "rust": {
+    "command": "cargo test --locked",
+    "cwd": ".",
+    "seconds": [
+      2.906651025,
+      2.564564654,
+      2.424761434,
+      2.289459054,
+      2.406629903,
+      2.494950016,
+      2.587329078,
+      2.315273967,
+      2.257179052,
+      2.792705716
+    ],
+    "exit_codes": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "median_seconds": 2.459855725,
+    "tests_including_doctest": 77
+  },
+  "site": {
+    "command": "pnpm test",
+    "cwd": "site",
+    "seconds": [
+      2.993632161,
+      1.972157461,
+      2.141502478,
+      3.325837217,
+      3.834601837,
+      4.24596976,
+      4.335199057,
+      4.144224928,
+      3.543516739,
+      3.309668887
+    ],
+    "exit_codes": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "median_seconds": 3.434676978,
+    "tests": 21,
+    "pnpm": "11.25.0 (VM fallback)",
+    "note": "Release compilation overlapped part of the site timing series."
+  },
+  "observed_flakes": 0,
+  "unavailable": [
+    "nix",
+    "lake"
+  ]
+}
