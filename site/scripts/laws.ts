@@ -19,6 +19,7 @@ const units: Record<string, string> = {
 };
 const skipped = new Set(["Rt", "ParagraphNum", "TableStruct", "FigStruct", "StyleStruct", "AppdxTable"]);
 const warnings = report.Warnings as Warning[];
+const warningsOf = Map.groupBy(warnings, (w) => w.LawId);
 /** The characters kept on each side of the words a warning quotes. */
 const MARGIN = 160;
 
@@ -108,7 +109,7 @@ async function readLaw(id: string) {
     const anchor = found === undefined ? article.anchor : `${article.anchor}-Pr_${paragraph}`;
     return { Anchor: anchor, Caption: article.caption, Text: excerpt(source, needles) };
   };
-  for (const warning of shownWarnings(warnings.filter((w) => w.LawId === id))) {
+  for (const warning of shownWarnings(warningsOf.get(id) ?? [])) {
     const { Article: num, Paragraph: paragraph } = warning.Source;
     const source = quote(num, paragraph, [`「${warning.Quoted}」`, warning.Quoted]);
     if (source === undefined) throw Error(`${id} has no article ${num}`);
@@ -157,7 +158,7 @@ await Promise.all(
 const explained = (law: (typeof laws)[number], { Id: id, Source: source }: Warning) =>
   law.Elsewhere[id]?.some((place) => place.Article === source.Article) ?? false;
 const kept = laws.filter((law) => {
-  const own = shownWarnings(warnings.filter((w) => w.LawId === law.LawId && w.Confidence !== "low"));
+  const own = shownWarnings((warningsOf.get(law.LawId) ?? []).filter((w) => w.Confidence !== "low"));
   return own.some((w) => isConfirmed(w) || !explained(law, w));
 });
 console.log(

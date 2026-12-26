@@ -31,12 +31,13 @@ export type Law = LawFacts & { title: string; confirmed: boolean; warnings: Warn
 
 const facts = new Map((raw as { AsOf: string; Laws: LawFacts[] }).Laws.map((law) => [law.LawId, law]));
 export const snapshotDate = raw.AsOf;
+const warningsOf = Map.groupBy(report.Warnings, (w) => w.LawId);
 
 // data/laws.json leaves out the selected laws whose warnings their own text explains.
 export const laws: Law[] = selectLaws(report.Warnings).flatMap(({ id, title, confirmed }) => {
   const law = facts.get(id);
   if (law === undefined) return [];
-  return [{ ...law, title, confirmed, warnings: report.Warnings.filter((w) => w.LawId === id) }];
+  return [{ ...law, title, confirmed, warnings: warningsOf.get(id) ?? [] }];
 });
 export const confirmedLaws = laws.filter((law) => law.confirmed);
 export const otherLaws = laws.filter((law) => !law.confirmed);

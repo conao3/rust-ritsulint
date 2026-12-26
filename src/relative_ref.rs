@@ -276,26 +276,13 @@ pub fn check(law: &Law) -> Vec<Warning> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::article;
 
     fn law(body: &str) -> Law {
         let xml = format!(
             "<Law><LawBody><LawTitle>テスト規則</LawTitle><MainProvision>{body}</MainProvision></LawBody></Law>"
         );
         Law::from_xml(&xml, "999M60000000001_20260101_000000000000000").expect("the fixture parses")
-    }
-
-    fn article(num: &str, paragraphs: &[&str]) -> String {
-        let body: String = paragraphs
-            .iter()
-            .enumerate()
-            .map(|(i, p)| {
-                format!(
-                    "<Paragraph Num=\"{}\"><ParagraphSentence>{p}</ParagraphSentence></Paragraph>",
-                    i + 1
-                )
-            })
-            .collect();
-        format!("<Article Num=\"{num}\">{body}</Article>")
     }
 
     fn found(body: &str) -> Vec<(String, String, Confidence, String)> {

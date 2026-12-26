@@ -61,9 +61,11 @@ describe("search metadata", () => {
   });
 
   it("lists every page in the sitemap and llms.txt", () => {
+    const sitemap = renderSitemap();
+    const llms = renderLlms();
     for (const page of pages) {
-      expect(renderSitemap()).toContain(`<loc>${ORIGIN}${page.path}</loc>`);
-      expect(renderLlms()).toContain(`(${ORIGIN}${page.path})`);
+      expect(sitemap).toContain(`<loc>${ORIGIN}${page.path}</loc>`);
+      expect(llms).toContain(`(${ORIGIN}${page.path})`);
     }
   });
 });

@@ -321,20 +321,7 @@ pub fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn article(num: &str, paragraphs: &[&str]) -> String {
-        let body: String = paragraphs
-            .iter()
-            .enumerate()
-            .map(|(i, p)| {
-                format!(
-                    "<Paragraph Num=\"{}\"><ParagraphSentence>{p}</ParagraphSentence></Paragraph>",
-                    i + 1
-                )
-            })
-            .collect();
-        format!("<Article Num=\"{num}\">{body}</Article>")
-    }
+    use crate::fixture::article;
 
     fn law_xml(title: &str, law_num: &str, body: &str) -> String {
         format!(

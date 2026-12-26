@@ -291,6 +291,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::*;
+    use crate::fixture::article;
 
     struct TempDir(PathBuf);
 
@@ -320,20 +321,6 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
-    }
-
-    fn article(num: &str, paragraphs: &[&str]) -> String {
-        let body: String = paragraphs
-            .iter()
-            .enumerate()
-            .map(|(i, p)| {
-                format!(
-                    "<Paragraph Num=\"{}\"><ParagraphSentence>{p}</ParagraphSentence></Paragraph>",
-                    i + 1
-                )
-            })
-            .collect();
-        format!("<Article Num=\"{num}\">{body}</Article>")
     }
 
     #[test]

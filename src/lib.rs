@@ -27,6 +27,8 @@ pub mod findings;
 #[doc(hidden)]
 pub mod history;
 
+#[cfg(test)]
+mod fixture;
 mod generated;
 mod relative_ref;
 mod structure;
