@@ -76,7 +76,7 @@
               rust
               pkgs.lean4
               inputs.leanfran.packages.${system}.leanfran
-              inputs.leankeel.packages.${system}.default
+              (inputs.leankeel.packages.${system}.default.overrideAttrs { doCheck = false; })
               pkgs.gnumake
               pkgs.jq
               pkgs.nodejs_26
