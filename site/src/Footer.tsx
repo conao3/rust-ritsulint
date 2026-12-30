@@ -117,6 +117,7 @@ const activities: ExternalLink[] = [
 const sources: ExternalLink[] = [
   { href: "https://github.com/conao3/rust-ritsulint", label: "GitHub (Apache-2.0)" },
   { href: "https://laws.e-gov.go.jp/", label: "e-Gov 法令検索" },
+  { href: "https://s.conao3.com/ja/privacy/", label: "プライバシーポリシー" },
 ];
 
 const pill =

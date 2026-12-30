@@ -64,8 +64,28 @@ for (const file of pages) {
   }
   if (file === "404.html") {
     assert.match(html, /<meta name="robots" content="noindex" \/>/);
+    assert.ok(!html.includes("adsbygoogle"), "404.html has no adsbygoogle");
+    assert.ok(!html.includes("ca-pub-"), "404.html has no ad client");
     continue;
   }
+  assert.equal(
+    one(html, /<meta name="google-adsense-account" content="(ca-pub-6967466971667895)" \/>/g, file),
+    "ca-pub-6967466971667895",
+  );
+  assert.equal(
+    one(
+      html,
+      /(<script async src="https:\/\/pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js\?client=ca-pub-6967466971667895" crossorigin="anonymous"><\/script>)/g,
+      file,
+    ),
+    '<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6967466971667895" crossorigin="anonymous"></script>',
+  );
+  assert.equal(one(html, /data-ad-slot="(7693682673)"/g, file), "7693682673");
+  assert.equal(one(html, />\s*(広告)\s*</g, file), "広告");
+  assert.equal(
+    one(html, /href="(https:\/\/s\.conao3\.com\/ja\/privacy\/)"/g, file),
+    "https://s.conao3.com/ja/privacy/",
+  );
   const url = origin + base + file.replace(/index\.html$/, "");
   const head = html.slice(0, html.indexOf("</head>"));
   assert.match(html, /<html lang="ja">/);

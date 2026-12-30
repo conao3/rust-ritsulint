@@ -80,6 +80,24 @@ function Shell({ page, children }: { page: Page; children: ReactNode }) {
         </div>
       </header>
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 pt-6 pb-14">{children}</main>
+      <aside aria-label="広告" className="mx-auto w-full max-w-4xl px-4 pb-12">
+        <div className="min-h-[250px] overflow-hidden rounded-lg border border-stone-200 bg-white px-4 py-3 dark:border-stone-700 dark:bg-stone-800">
+          <span className={`block text-xs ${muted}`}>広告</span>
+          <ins
+            className="adsbygoogle"
+            style={{ display: "block" }}
+            data-ad-client="ca-pub-6967466971667895"
+            data-ad-slot="7693682673"
+            data-ad-format="auto"
+            data-full-width-responsive="true"
+          />
+          <script
+            dangerouslySetInnerHTML={{
+              __html: "(window.adsbygoogle = window.adsbygoogle || []).push({});",
+            }}
+          />
+        </div>
+      </aside>
       <Footer icon={icon} />
     </div>
   );
